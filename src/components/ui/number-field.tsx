@@ -12,6 +12,8 @@ interface NumberFieldProps {
   prefix?: string
   suffix?: string
   decimals?: number
+  placeholder?: string
+  emptyWhenZero?: boolean
   ariaLabel: string
   decrementLabel: string
   incrementLabel: string
@@ -49,6 +51,8 @@ export function NumberField({
   prefix,
   suffix,
   decimals = 0,
+  placeholder,
+  emptyWhenZero = false,
   ariaLabel,
   decrementLabel,
   incrementLabel,
@@ -57,6 +61,11 @@ export function NumberField({
   const [draft, setDraft] = useState<string | null>(null)
 
   const commitValue = (raw: string) => {
+    if (emptyWhenZero && raw.trim() === '') {
+      onChange(0)
+      setDraft(null)
+      return
+    }
     const parsed = parseRaw(raw)
     if (Number.isFinite(parsed)) {
       const rounded = decimals > 0 ? Number(parsed.toFixed(decimals)) : Math.round(parsed)
@@ -67,14 +76,31 @@ export function NumberField({
 
   const handleStep = (direction: -1 | 1) => {
     setDraft(null)
+    if (emptyWhenZero && value === 0) {
+      if (direction === 1) {
+        const nextVal = min !== undefined && min > step ? min : step
+        onChange(clamp(nextVal, min, max))
+      }
+      return
+    }
     const base = Number.isFinite(value) ? value : 0
     const nextRaw = base + direction * step
+    if (emptyWhenZero && direction === -1 && min !== undefined && nextRaw < min) {
+      onChange(0)
+      return
+    }
     const rounded = decimals > 0 ? Number(nextRaw.toFixed(decimals)) : Math.round(nextRaw)
     onChange(clamp(rounded, min, max))
   }
 
-  const canDecrement = min === undefined || value > min
+  const canDecrement = emptyWhenZero ? value > 0 : min === undefined || value > min
   const canIncrement = max === undefined || value < max
+  const displayValue =
+    draft !== null
+      ? draft
+      : emptyWhenZero && value === 0
+        ? ''
+        : formatDisplay(value, decimals)
 
   return (
     <div
@@ -104,16 +130,29 @@ export function NumberField({
           type="text"
           inputMode={decimals > 0 ? 'decimal' : 'numeric'}
           aria-label={ariaLabel}
-          value={draft !== null ? draft : formatDisplay(value, decimals)}
+          placeholder={placeholder}
+          value={displayValue}
           onFocus={(e) => {
-            setDraft(Number.isFinite(value) ? String(decimals > 0 ? Number(value.toFixed(decimals)) : Math.round(value)) : '')
-            requestAnimationFrame(() => e.target.select())
+            if (emptyWhenZero && value === 0) {
+              setDraft('')
+            } else {
+              setDraft(
+                Number.isFinite(value)
+                  ? String(decimals > 0 ? Number(value.toFixed(decimals)) : Math.round(value))
+                  : ''
+              )
+              requestAnimationFrame(() => e.target.select())
+            }
           }}
           onChange={(e) => {
             const raw = e.target.value
             // Allow digits, optional single decimal point, commas, and spaces
             if (!/^[\d,.\s]*$/.test(raw)) return
             setDraft(raw)
+            if (emptyWhenZero && raw.trim() === '') {
+              onChange(0)
+              return
+            }
             const parsed = parseRaw(raw)
             if (Number.isFinite(parsed)) {
               const withinMin = min === undefined || parsed >= min
@@ -138,7 +177,7 @@ export function NumberField({
               e.currentTarget.blur()
             }
           }}
-          className="w-full min-w-0 bg-transparent text-center text-sm font-semibold tabular-nums text-foreground outline-none"
+          className="w-full min-w-0 bg-transparent text-center text-sm font-semibold tabular-nums text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground/60"
         />
         {suffix && (
           <span className="shrink-0 select-none text-sm text-muted-foreground" aria-hidden="true">

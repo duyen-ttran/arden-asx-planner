@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import { cn, formatMoney } from '@/lib/utils'
 import { fetchLiveAsxAsset, INITIAL_SNAPSHOT } from '@/lib/asxApi'
-import { addYearsIso, calculateProjection, resolveAssetCagr, toIsoDate } from '@/lib/calculator'
+import { calculateProjection, resolveAssetCagr } from '@/lib/calculator'
 import {
   DEFAULT_AUD_TO_USD,
   DEFAULT_CURRENCY_SETTINGS,
@@ -26,7 +26,6 @@ import {
   getActiveFxRate,
 } from '@/lib/currency'
 import { TRANSLATIONS, type Language } from '@/lib/i18n'
-import { SEED_INVESTMENTS } from '@/data/seedInvestments'
 import type {
   AsxAsset,
   CurrencySettings,
@@ -62,87 +61,29 @@ type PrimaryTab = 'home' | 'planner' | 'tracker' | 'investments' | 'plans'
 const STORAGE_KEYS = {
   theme: 'arden_theme_v1',
   lang: 'arden_lang_v1',
-  watchlist: 'arden_watchlist_v2',
-  plans: 'arden_plans_v1',
-  investments: 'arden_investments_v1',
+  watchlist: 'arden_watchlist_v3',
+  plans: 'arden_plans_v2',
+  investments: 'arden_investments_v2',
   customAssets: 'arden_custom_assets_v1',
   sidebarCollapsed: 'arden_sidebar_collapsed_v1',
   currency: 'arden_currency_v2',
 }
 
-const TODAY_ISO = toIsoDate(new Date())
-
 const DEFAULT_PARAMS: ProjectionParams = {
-  initialAmount: 10000,
-  contributionAmount: 500,
+  initialAmount: 0,
+  contributionAmount: 0,
   frequency: 'monthly',
-  years: 20,
+  years: 0,
   horizonMode: 'duration',
-  startDate: TODAY_ISO,
-  endDate: addYearsIso(TODAY_ISO, 20),
-  annualReturnPct: 9.0,
-  dividendYieldPct: 2.5,
+  startDate: '',
+  endDate: '',
+  annualReturnPct: 0,
+  dividendYieldPct: 0,
   merFeePct: 0,
-  inflationPct: 2.5,
+  inflationPct: 0,
   annualStepUpPct: 0,
   reinvestDividends: true,
 }
-
-const DEFAULT_WATCHLIST = ['VAS', 'VGS', 'VOO', 'QQQ', 'E1VFVN30']
-
-const SEED_PLANS: SavedPlan[] = (() => {
-  const vas = INITIAL_SNAPSHOT.assets.find((a) => a.ticker === 'VAS')
-  const vgs = INITIAL_SNAPSHOT.assets.find((a) => a.ticker === 'VGS')
-  const plans: SavedPlan[] = []
-  if (vas) {
-    const p: ProjectionParams = {
-      ...DEFAULT_PARAMS,
-      annualReturnPct: resolveAssetCagr(vas, '5y').rate,
-      dividendYieldPct: vas.dividendYield,
-      merFeePct: vas.mer,
-    }
-    const s = calculateProjection(p)
-    plans.push({
-      id: 'seed-vas-20y',
-      name: 'VAS 20-year core plan',
-      createdAt: INITIAL_SNAPSHOT.updatedAt,
-      mode: 'etf',
-      ticker: 'VAS',
-      assetName: vas.name,
-      horizon: '5y',
-      params: p,
-      finalBalance: s.finalBalance,
-      realFinalBalance: s.realFinalBalance,
-      totalContributed: s.totalContributed,
-      totalGrowth: s.totalGrowth,
-    })
-  }
-  if (vgs) {
-    const p: ProjectionParams = {
-      ...DEFAULT_PARAMS,
-      contributionAmount: 750,
-      annualReturnPct: resolveAssetCagr(vgs, '5y').rate,
-      dividendYieldPct: vgs.dividendYield,
-      merFeePct: vgs.mer,
-    }
-    const s = calculateProjection(p)
-    plans.push({
-      id: 'seed-vgs-20y',
-      name: 'VGS global growth plan',
-      createdAt: INITIAL_SNAPSHOT.updatedAt,
-      mode: 'etf',
-      ticker: 'VGS',
-      assetName: vgs.name,
-      horizon: '5y',
-      params: p,
-      finalBalance: s.finalBalance,
-      realFinalBalance: s.realFinalBalance,
-      totalContributed: s.totalContributed,
-      totalGrowth: s.totalGrowth,
-    })
-  }
-  return plans
-})()
 
 function readStorage<T>(key: string, fallback: T): T {
   try {
@@ -215,19 +156,19 @@ export default function App() {
 
   // Planner state
   const [mode, setMode] = useState<PlannerMode>('etf')
-  const [selectedTicker, setSelectedTicker] = useState<string>('VAS')
+  const [selectedTicker, setSelectedTicker] = useState<string>('')
   const [horizon, setHorizon] = useState<ReturnHorizon>('5y')
   const [params, setParams] = useState<ProjectionParams>(DEFAULT_PARAMS)
 
-  // Watchlist & Saved Plans
+  // Watchlist, Saved Plans & Current Investments (all empty by default)
   const [watchlist, setWatchlist] = useState<string[]>(() =>
-    readStorage<string[]>(STORAGE_KEYS.watchlist, DEFAULT_WATCHLIST)
+    readStorage<string[]>(STORAGE_KEYS.watchlist, [])
   )
   const [plans, setPlans] = useState<SavedPlan[]>(() =>
-    readStorage<SavedPlan[]>(STORAGE_KEYS.plans, SEED_PLANS)
+    readStorage<SavedPlan[]>(STORAGE_KEYS.plans, [])
   )
   const [holdings, setHoldings] = useState<InvestmentHolding[]>(() =>
-    readStorage<InvestmentHolding[]>(STORAGE_KEYS.investments, SEED_INVESTMENTS)
+    readStorage<InvestmentHolding[]>(STORAGE_KEYS.investments, [])
   )
 
   // Save Plan Modal
@@ -958,7 +899,10 @@ export default function App() {
           <main
             id="main-content"
             tabIndex={-1}
-            className="mx-auto w-full max-w-[1360px] flex-1 px-4 py-6 outline-none sm:px-6 sm:py-8 xl:px-10"
+            className={cn(
+              'mx-auto w-full flex-1 px-4 py-6 outline-none sm:px-6 sm:py-8 xl:px-10',
+              activeTab === 'tracker' ? 'max-w-none' : 'max-w-[1360px]'
+            )}
           >
             {activeTab !== 'detail' && (
               <div className="mb-6">
@@ -1107,7 +1051,12 @@ export default function App() {
 
           {/* Footer Disclaimer */}
           <footer className="border-t border-border">
-            <div className="mx-auto flex max-w-[1360px] flex-col gap-1 px-4 py-4 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6 xl:px-10">
+            <div
+              className={cn(
+                'mx-auto flex flex-col gap-1 px-4 py-4 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6 xl:px-10',
+                activeTab === 'tracker' ? 'max-w-none' : 'max-w-[1360px]'
+              )}
+            >
               <span>{t.footerSource}</span>
               <span>{t.footerDisclaimer}</span>
             </div>

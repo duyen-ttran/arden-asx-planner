@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import * as Popover from '@radix-ui/react-popover'
 import {
   Area,
   AreaChart,
@@ -14,14 +15,18 @@ import {
   ArrowUpRight,
   Bookmark,
   BookmarkCheck,
+  Check,
   ChevronDown,
+  ChevronsUpDown,
   Coins,
   Info,
   Loader2,
   Percent,
   Scale,
+  Search,
   TrendingUp,
   Wallet,
+  X,
 } from 'lucide-react'
 import { cn, formatMoney, formatPct } from '@/lib/utils'
 import {
@@ -84,7 +89,8 @@ interface PlannerViewProps {
   t: Translations
 }
 
-const COMPARE_COLORS = ['var(--chart-3)', 'var(--chart-4)', '#7c3aed']
+const COMPARE_COLORS = ['var(--chart-3)', 'var(--chart-4)', '#7c3aed', '#0d9488']
+const MAX_COMPARE_FUNDS = 4
 const FREQUENCIES: ContributionFrequency[] = ['weekly', 'fortnightly', 'monthly', 'quarterly', 'annually']
 const HORIZONS: ReturnHorizon[] = ['1y', '3y', '5y', '10y', 'max']
 const QUICK_YEAR_OFFSETS = [5, 10, 15, 20, 30]
@@ -121,14 +127,16 @@ export function PlannerView({
   const [showReal, setShowReal] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [activeChartTab, setActiveChartTab] = useState<'projection' | 'compare' | 'insights' | 'schedule'>('projection')
-  const [compareTickers, setCompareTickers] = useState<string[]>(['VGS', 'NDQ'])
-  const [includeCashBench, setIncludeCashBench] = useState(true)
+  const [compareTickers, setCompareTickers] = useState<string[]>([])
+  const [compareMenuOpen, setCompareMenuOpen] = useState(false)
+  const [compareQuery, setCompareQuery] = useState('')
+  const [includeCashBench, setIncludeCashBench] = useState(false)
   const [savedFlash, setSavedFlash] = useState(false)
 
   const [todayIso] = useState(() => toIsoDate(new Date()))
   const horizonMode: HorizonMode = params.horizonMode || 'duration'
-  const startIsoDefault = params.startDate || todayIso
-  const endIsoDefault = params.endDate || addYearsIso(startIsoDefault, params.years)
+  const startIsoDefault = params.startDate || ''
+  const endIsoDefault = params.endDate || ''
 
   const currency = currencySettings.currency
   const isVnd = currency === 'VND'
@@ -148,7 +156,7 @@ export function PlannerView({
     isVnd ? Math.max(0, displayVal / Math.max(1, fxRate)) : Math.max(0, displayVal)
 
   const selectedAsset = useMemo(
-    () => assets.find((a) => a.ticker === selectedTicker) || assets[0],
+    () => (selectedTicker ? assets.find((a) => a.ticker === selectedTicker) ?? null : null),
     [assets, selectedTicker]
   )
 
@@ -170,6 +178,13 @@ export function PlannerView({
   }, [mode, selectedAsset, params, resolved.rate])
 
   const dateBounds = useMemo(() => resolveDateBounds(activeParams), [activeParams])
+  const hasValidHorizon =
+    horizonMode === 'dates'
+      ? Boolean(params.startDate && params.endDate && dateBounds.isValidRange)
+      : params.years >= 1
+  const hasContributionOrBalance = params.initialAmount > 0 || params.contributionAmount > 0
+  const hasReturnBasis = mode === 'etf' ? Boolean(selectedAsset) : params.annualReturnPct > 0
+  const hasPlanInput = hasReturnBasis && hasValidHorizon && hasContributionOrBalance
   const summary = useMemo(() => calculateProjection(activeParams, lang), [activeParams, lang])
 
   // Compare series calculation
@@ -190,7 +205,7 @@ export function PlannerView({
 
     const otherTickers = compareTickers
       .filter((tk) => mode !== 'etf' || tk !== selectedAsset?.ticker)
-      .slice(0, 2)
+      .slice(0, MAX_COMPARE_FUNDS)
     otherTickers.forEach((ticker, idx) => {
       const asset = assets.find((a) => a.ticker === ticker)
       if (!asset) return
@@ -282,19 +297,55 @@ export function PlannerView({
     setTimeout(() => setSavedFlash(false), 1800)
   }
 
+  const activeCompareTickers = useMemo(
+    () =>
+      compareTickers
+        .filter((tk) => mode !== 'etf' || tk !== selectedAsset?.ticker)
+        .slice(0, MAX_COMPARE_FUNDS),
+    [compareTickers, mode, selectedAsset]
+  )
+
+  const filteredCompareAssets = useMemo(() => {
+    const q = compareQuery.trim().toLowerCase()
+    return assets.filter((a) => {
+      if (mode === 'etf' && a.ticker === selectedAsset?.ticker) return false
+      if (!q) return true
+      const market = (a.market || 'ASX').toLowerCase()
+      return (
+        a.ticker.toLowerCase().includes(q) ||
+        a.name.toLowerCase().includes(q) ||
+        a.category.toLowerCase().includes(q) ||
+        a.provider.toLowerCase().includes(q) ||
+        market.includes(q)
+      )
+    })
+  }, [assets, compareQuery, mode, selectedAsset])
+
   const toggleCompareTicker = (ticker: string) => {
-    setCompareTickers((prev) =>
-      prev.includes(ticker) ? prev.filter((tk) => tk !== ticker) : [...prev.slice(-1), ticker]
-    )
+    setCompareTickers((prev) => {
+      const cleaned = prev.filter((tk) => mode !== 'etf' || tk !== selectedAsset?.ticker)
+      if (cleaned.includes(ticker)) {
+        return cleaned.filter((tk) => tk !== ticker)
+      }
+      if (cleaned.length >= MAX_COMPARE_FUNDS) return cleaned
+      return [...cleaned, ticker]
+    })
   }
 
   const switchHorizonMode = (nextMode: HorizonMode) => {
     if (nextMode === 'dates') {
-      const s = params.startDate || todayIso
-      const e = params.endDate || addYearsIso(s, params.years)
-      onParamsChange({ horizonMode: 'dates', startDate: s, endDate: e })
+      onParamsChange({
+        horizonMode: 'dates',
+        startDate: params.startDate || '',
+        endDate: params.endDate || '',
+      })
     } else {
-      const roundedYrs = Math.max(1, Math.min(50, Math.round(summary.exactYears)))
+      const roundedYrs =
+        params.startDate && params.endDate && dateBounds.isValidRange
+          ? Math.max(1, Math.min(50, Math.round(summary.exactYears)))
+          : params.years >= 1
+            ? params.years
+            : 0
       onParamsChange({ horizonMode: 'duration', years: roundedYrs })
     }
   }
@@ -368,7 +419,7 @@ export function PlannerView({
         </div>
 
         {/* Fund Selection or Custom Return Rate */}
-        {mode === 'etf' && selectedAsset ? (
+        {mode === 'etf' ? (
           <div className="space-y-3">
             <AssetCombobox
               assets={assets}
@@ -382,120 +433,126 @@ export function PlannerView({
               t={t}
             />
 
-            {/* Compact Fund Overview Card */}
-            <div className="space-y-3 rounded-xl border border-border bg-muted/35 p-3.5">
-              <div className="space-y-1">
-                <div className="flex items-start justify-between gap-2">
-                  <h3 className="text-sm font-semibold leading-snug text-foreground">
-                    {selectedAsset.name}
-                  </h3>
-                  <Badge variant="outline" className="shrink-0 text-xs font-normal">
-                    {selectedAsset.market || 'ASX'}
-                  </Badge>
-                </div>
-                <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
-                  {ASSET_INSIGHTS[selectedAsset.ticker]?.summary[lang] || selectedAsset.description}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 border-t border-border/70 pt-2.5 text-xs tabular-nums">
-                <div>
-                  <div className="text-muted-foreground">{t.horizonLabels[resolved.usedHorizon]}</div>
-                  <div
-                    className={cn(
-                      'mt-0.5 font-semibold',
-                      resolved.rate >= 0 ? 'text-gain' : 'text-loss'
-                    )}
-                  >
-                    {formatPct(resolved.rate, { signed: true, decimals: 1 })}
+            {selectedAsset ? (
+              <>
+                {/* Compact Fund Overview Card */}
+                <div className="space-y-3 rounded-xl border border-border bg-muted/35 p-3.5">
+                  <div className="space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="text-sm font-semibold leading-snug text-foreground">
+                        {selectedAsset.name}
+                      </h3>
+                      <Badge variant="outline" className="shrink-0 text-xs font-normal">
+                        {selectedAsset.market || 'ASX'}
+                      </Badge>
+                    </div>
+                    <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
+                      {ASSET_INSIGHTS[selectedAsset.ticker]?.summary[lang] || selectedAsset.description}
+                    </p>
                   </div>
-                </div>
-                <div>
-                  <div className="text-muted-foreground">{t.col1d}</div>
-                  <div
-                    className={cn(
-                      'mt-0.5 font-semibold',
-                      selectedAsset.changePercent >= 0 ? 'text-gain' : 'text-loss'
-                    )}
-                  >
-                    {formatPct(selectedAsset.changePercent, { signed: true })}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-muted-foreground">{t.yieldLabel}</div>
-                  <div className="mt-0.5 font-semibold text-foreground">
-                    {selectedAsset.dividendYield.toFixed(2)}%
-                  </div>
-                </div>
-              </div>
 
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-full"
-                onClick={() => onOpenAssetDetail(selectedAsset)}
-              >
-                {t.chartLink}
-                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </Button>
-            </div>
-
-            {/* Historical Return Window */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-muted-foreground">{t.historicalWindow}</span>
-                <span className="text-xs font-medium tabular-nums text-gain">
-                  {formatPct(resolved.rate, { signed: true, decimals: 2 })} {t.grossPa}
-                </span>
-              </div>
-              <div
-                role="group"
-                aria-label={t.historicalWindow}
-                className="grid grid-cols-2 gap-1.5 sm:grid-cols-3"
-              >
-                {HORIZONS.map((h) => {
-                  const raw = selectedAsset.cagr[h]
-                  const isActive = horizon === h
-                  const available = raw != null
-                  return (
-                    <button
-                      key={h}
-                      type="button"
-                      disabled={!available}
-                      aria-pressed={isActive}
-                      onClick={() => onHorizonChange(h)}
-                      className={cn(
-                        'flex cursor-pointer flex-col items-start rounded-lg border px-2.5 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-40',
-                        isActive
-                          ? 'border-primary bg-primary text-primary-foreground shadow-xs'
-                          : 'border-border bg-card text-foreground hover:bg-accent'
-                      )}
-                    >
-                      <span className="text-xs font-medium">{t.horizonLabels[h]}</span>
-                      <span
+                  <div className="grid grid-cols-3 gap-2 border-t border-border/70 pt-2.5 text-xs tabular-nums">
+                    <div>
+                      <div className="text-muted-foreground">{t.horizonLabels[resolved.usedHorizon]}</div>
+                      <div
                         className={cn(
-                          'mt-0.5 text-xs tabular-nums',
-                          isActive ? 'text-primary-foreground/85' : 'text-muted-foreground'
+                          'mt-0.5 font-semibold',
+                          resolved.rate >= 0 ? 'text-gain' : 'text-loss'
                         )}
                       >
-                        {available ? `${raw.toFixed(1)}%` : t.unavailableLabel}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-              {resolved.fellBack && (
-                <p className="text-xs text-muted-foreground">
-                  {t.fallbackNote(
-                    selectedAsset.ticker,
-                    selectedAsset.historySpanYears,
-                    t.horizonLabels[resolved.usedHorizon],
-                    resolved.rate.toFixed(2)
+                        {formatPct(resolved.rate, { signed: true, decimals: 1 })}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-muted-foreground">{t.col1d}</div>
+                      <div
+                        className={cn(
+                          'mt-0.5 font-semibold',
+                          selectedAsset.changePercent >= 0 ? 'text-gain' : 'text-loss'
+                        )}
+                      >
+                        {formatPct(selectedAsset.changePercent, { signed: true })}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-muted-foreground">{t.yieldLabel}</div>
+                      <div className="mt-0.5 font-semibold text-foreground">
+                        {selectedAsset.dividendYield.toFixed(2)}%
+                      </div>
+                    </div>
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="w-full"
+                    onClick={() => onOpenAssetDetail(selectedAsset)}
+                  >
+                    {t.chartLink}
+                    <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+
+                {/* Historical Return Window */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-muted-foreground">{t.historicalWindow}</span>
+                    <span className="text-xs font-medium tabular-nums text-gain">
+                      {formatPct(resolved.rate, { signed: true, decimals: 2 })} {t.grossPa}
+                    </span>
+                  </div>
+                  <div
+                    role="group"
+                    aria-label={t.historicalWindow}
+                    className="grid grid-cols-2 gap-1.5 sm:grid-cols-3"
+                  >
+                    {HORIZONS.map((h) => {
+                      const raw = selectedAsset.cagr[h]
+                      const isActive = horizon === h
+                      const available = raw != null
+                      return (
+                        <button
+                          key={h}
+                          type="button"
+                          disabled={!available}
+                          aria-pressed={isActive}
+                          onClick={() => onHorizonChange(h)}
+                          className={cn(
+                            'flex cursor-pointer flex-col items-start rounded-lg border px-2.5 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-40',
+                            isActive
+                              ? 'border-primary bg-primary text-primary-foreground shadow-xs'
+                              : 'border-border bg-card text-foreground hover:bg-accent'
+                          )}
+                        >
+                          <span className="text-xs font-medium">{t.horizonLabels[h]}</span>
+                          <span
+                            className={cn(
+                              'mt-0.5 text-xs tabular-nums',
+                              isActive ? 'text-primary-foreground/85' : 'text-muted-foreground'
+                            )}
+                          >
+                            {available ? `${raw.toFixed(1)}%` : t.unavailableLabel}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                  {resolved.fellBack && (
+                    <p className="text-xs text-muted-foreground">
+                      {t.fallbackNote(
+                        selectedAsset.ticker,
+                        selectedAsset.historySpanYears,
+                        t.horizonLabels[resolved.usedHorizon],
+                        resolved.rate.toFixed(2)
+                      )}
+                    </p>
                   )}
-                </p>
-              )}
-            </div>
+                </div>
+              </>
+            ) : (
+              <p className="text-xs text-muted-foreground">{t.plannerSelectFundHint}</p>
+            )}
           </div>
         ) : (
           <div className="space-y-4">
@@ -512,6 +569,8 @@ export function PlannerView({
                 step={0.5}
                 decimals={1}
                 suffix="%"
+                emptyWhenZero
+                placeholder="0"
                 ariaLabel={t.expectedAnnualReturn}
                 decrementLabel={t.decreaseAmount(t.expectedAnnualReturn)}
                 incrementLabel={t.increaseAmount(t.expectedAnnualReturn)}
@@ -551,6 +610,8 @@ export function PlannerView({
                 step={0.1}
                 decimals={1}
                 suffix="%"
+                emptyWhenZero
+                placeholder="0"
                 ariaLabel={t.dividendYieldPortion}
                 decrementLabel={t.decreaseAmount(t.dividendYieldPortion)}
                 incrementLabel={t.increaseAmount(t.dividendYieldPortion)}
@@ -652,6 +713,8 @@ export function PlannerView({
               step={amountStep}
               prefix={amountPrefix}
               suffix={amountSuffix}
+              emptyWhenZero
+              placeholder={t.amountPlaceholder}
               ariaLabel={t.startingBalance}
               decrementLabel={t.decreaseAmount(t.startingBalance)}
               incrementLabel={t.increaseAmount(t.startingBalance)}
@@ -671,6 +734,8 @@ export function PlannerView({
               step={amountStep}
               prefix={amountPrefix}
               suffix={amountSuffix}
+              emptyWhenZero
+              placeholder={t.amountPlaceholder}
               ariaLabel={t.regularInvestment}
               decrementLabel={t.decreaseAmount(t.regularInvestment)}
               incrementLabel={t.increaseAmount(t.regularInvestment)}
@@ -697,9 +762,11 @@ export function PlannerView({
                 </button>
               ))}
             </div>
-            <p className="text-xs text-muted-foreground tabular-nums">
-              {t.perYearInvested(fmt(params.contributionAmount * freqInfo.periodsPerYear))}
-            </p>
+            {params.contributionAmount > 0 && (
+              <p className="text-xs text-muted-foreground tabular-nums">
+                {t.perYearInvested(fmt(params.contributionAmount * freqInfo.periodsPerYear))}
+              </p>
+            )}
           </div>
 
           {/* Time Horizon — Duration (1 to 50 years) vs Date Range */}
@@ -755,6 +822,8 @@ export function PlannerView({
                   max={50}
                   step={1}
                   suffix={t.yearsWordPlural}
+                  emptyWhenZero
+                  placeholder={t.yearsPlaceholder}
                   ariaLabel={t.yearsInputLabel}
                   decrementLabel={t.decreaseAmount(t.yearsInputLabel)}
                   incrementLabel={t.increaseAmount(t.yearsInputLabel)}
@@ -772,9 +841,7 @@ export function PlannerView({
                       id="start-date-input"
                       type="date"
                       value={startIsoDefault}
-                      onChange={(e) => {
-                        if (e.target.value) onParamsChange({ startDate: e.target.value })
-                      }}
+                      onChange={(e) => onParamsChange({ startDate: e.target.value })}
                       className="h-9 w-full rounded-lg border border-input bg-card px-2.5 text-xs font-medium tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20"
                     />
                   </div>
@@ -786,9 +853,7 @@ export function PlannerView({
                       id="end-date-input"
                       type="date"
                       value={endIsoDefault}
-                      onChange={(e) => {
-                        if (e.target.value) onParamsChange({ endDate: e.target.value })
-                      }}
+                      onChange={(e) => onParamsChange({ endDate: e.target.value })}
                       className="h-9 w-full rounded-lg border border-input bg-card px-2.5 text-xs font-medium tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20"
                     />
                   </div>
@@ -800,12 +865,13 @@ export function PlannerView({
                     <button
                       key={offset}
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        const base = startIsoDefault || todayIso
                         onParamsChange({
-                          startDate: startIsoDefault,
-                          endDate: addYearsIso(startIsoDefault, offset),
+                          startDate: base,
+                          endDate: addYearsIso(base, offset),
                         })
-                      }
+                      }}
                       className="cursor-pointer rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                     >
                       {t.quickAddYears(offset)}
@@ -813,20 +879,22 @@ export function PlannerView({
                   ))}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  {!dateBounds.isValidRange ? (
-                    <span className="text-loss">{t.dateRangeInvalid}</span>
-                  ) : (
-                    <>
-                      <span className="text-muted-foreground">
-                        {summary.startDateLabel} → {summary.endDateLabel}
-                      </span>
-                      <span className="font-semibold tabular-nums text-foreground">
-                        {t.yearsUnit(summary.exactYears)}
-                      </span>
-                    </>
-                  )}
-                </div>
+                {startIsoDefault && endIsoDefault && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    {!dateBounds.isValidRange ? (
+                      <span className="text-loss">{t.dateRangeInvalid}</span>
+                    ) : (
+                      <>
+                        <span className="text-muted-foreground">
+                          {summary.startDateLabel} → {summary.endDateLabel}
+                        </span>
+                        <span className="font-semibold tabular-nums text-foreground">
+                          {t.yearsUnit(summary.exactYears)}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -929,6 +997,20 @@ export function PlannerView({
 
       {/* Right Column — ReUI Dashboard Canvas */}
       <div className="min-w-0 space-y-5">
+        {!hasPlanInput ? (
+          <Card className="flex min-h-[360px] flex-col items-center justify-center px-6 py-16 text-center">
+            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-muted text-muted-foreground">
+              <TrendingUp className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <h2 className="text-lg font-semibold tracking-tight text-foreground">
+              {t.plannerEmptyTitle}
+            </h2>
+            <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
+              {t.plannerEmptyDesc}
+            </p>
+          </Card>
+        ) : (
+          <>
         {/* Projected Balance Hero Card */}
         <Card className="space-y-5 p-6">
           {/* Header Row: Title + Context Badges inline (left) and Save Plan button (right edge) */}
@@ -1284,37 +1366,160 @@ export function PlannerView({
             {/* Compare Funds Tab */}
             <TabsContent value="compare" className="mt-0 space-y-4">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="mr-1 text-xs font-medium text-muted-foreground">{t.overlayLabel}</span>
-                {['VAS', 'VGS', 'VOO', 'QQQ', 'SCHD', 'E1VFVN30', 'DHHF']
-                  .filter((tk) => mode !== 'etf' || tk !== selectedAsset?.ticker)
-                  .map((ticker) => {
-                    const active = compareTickers.includes(ticker)
-                    return (
-                      <button
-                        key={ticker}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => toggleCompareTicker(ticker)}
-                        className={cn(
-                          'cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors',
-                          active
-                            ? 'border-primary bg-primary text-primary-foreground'
-                            : 'border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground'
+                <span className="mr-0.5 text-xs font-medium text-muted-foreground">{t.overlayLabel}</span>
+
+                <Popover.Root
+                  open={compareMenuOpen}
+                  onOpenChange={(open) => {
+                    setCompareMenuOpen(open)
+                    if (!open) setCompareQuery('')
+                  }}
+                >
+                  <Popover.Trigger asChild>
+                    <Button
+                      id="compare-funds-dropdown-btn"
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="justify-between gap-2"
+                    >
+                      <span>{t.compareSelectFunds}</span>
+                      {activeCompareTickers.length > 0 && (
+                        <Badge variant="secondary" className="rounded px-1.5 py-0 text-[11px] font-medium tabular-nums">
+                          {activeCompareTickers.length}
+                        </Badge>
+                      )}
+                      <ChevronsUpDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                    </Button>
+                  </Popover.Trigger>
+                  <Popover.Portal>
+                    <Popover.Content
+                      align="start"
+                      sideOffset={6}
+                      className="z-50 w-80 overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg outline-none"
+                    >
+                      <div className="flex items-center border-b border-border px-3 py-2">
+                        <Search className="mr-2 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <input
+                          id="compare-funds-search"
+                          autoFocus
+                          value={compareQuery}
+                          onChange={(e) => setCompareQuery(e.target.value)}
+                          placeholder={t.compareSearchPlaceholder}
+                          className="w-full bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between border-b border-border/70 bg-muted/35 px-3 py-1.5 text-[11px] text-muted-foreground">
+                        <span className="tabular-nums">
+                          {t.compareLimitHint(activeCompareTickers.length, MAX_COMPARE_FUNDS)}
+                        </span>
+                        {activeCompareTickers.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setCompareTickers([])}
+                            className="cursor-pointer font-medium text-foreground hover:underline"
+                          >
+                            {t.compareClearAll}
+                          </button>
                         )}
+                      </div>
+
+                      <div className="max-h-64 overflow-y-auto p-1" role="listbox" aria-multiselectable="true">
+                        {filteredCompareAssets.length > 0 ? (
+                          filteredCompareAssets.map((asset) => {
+                            const isSelected = activeCompareTickers.includes(asset.ticker)
+                            const limitReached = !isSelected && activeCompareTickers.length >= MAX_COMPARE_FUNDS
+                            const resolvedCompare = resolveAssetCagr(asset, horizon)
+                            return (
+                              <button
+                                key={asset.ticker}
+                                type="button"
+                                role="option"
+                                aria-selected={isSelected}
+                                disabled={limitReached}
+                                onClick={() => toggleCompareTicker(asset.ticker)}
+                                className={cn(
+                                  'flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-45',
+                                  isSelected && 'bg-accent/70'
+                                )}
+                              >
+                                <div className="flex min-w-0 flex-1 items-center gap-2">
+                                  <span
+                                    className={cn(
+                                      'inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] border',
+                                      isSelected
+                                        ? 'border-primary bg-primary text-primary-foreground'
+                                        : 'border-input bg-card'
+                                    )}
+                                  >
+                                    {isSelected && <Check className="size-3" strokeWidth={2.5} aria-hidden="true" />}
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="text-xs font-semibold text-foreground">{asset.ticker}</span>
+                                      <Badge variant="outline" className="px-1 py-0 text-[10px] font-normal">
+                                        {asset.market || 'ASX'}
+                                      </Badge>
+                                    </div>
+                                    <p className="truncate text-[11px] text-muted-foreground">{asset.name}</p>
+                                  </div>
+                                </div>
+                                <span
+                                  className={cn(
+                                    'shrink-0 text-xs font-medium tabular-nums',
+                                    resolvedCompare.rate >= 0 ? 'text-gain' : 'text-loss'
+                                  )}
+                                >
+                                  {formatPct(resolvedCompare.rate, { signed: true, decimals: 1 })}
+                                </span>
+                              </button>
+                            )
+                          })
+                        ) : (
+                          <div className="px-3 py-6 text-center text-xs text-muted-foreground">
+                            {t.noSearchMatches}
+                          </div>
+                        )}
+                      </div>
+                    </Popover.Content>
+                  </Popover.Portal>
+                </Popover.Root>
+
+                {activeCompareTickers.map((ticker, idx) => {
+                  const color = COMPARE_COLORS[idx % COMPARE_COLORS.length]
+                  return (
+                    <span
+                      key={ticker}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-secondary/70 pl-2.5 pr-1 text-xs font-medium text-foreground"
+                    >
+                      <span
+                        className="size-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: color }}
+                        aria-hidden="true"
+                      />
+                      <span>{ticker}</span>
+                      <button
+                        type="button"
+                        aria-label={t.compareRemoveFund(ticker)}
+                        onClick={() => toggleCompareTicker(ticker)}
+                        className="inline-flex size-5 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                       >
-                        {ticker}
+                        <X className="size-3" aria-hidden="true" />
                       </button>
-                    )
-                  })}
+                    </span>
+                  )
+                })}
+
                 <button
                   type="button"
                   aria-pressed={includeCashBench}
                   onClick={() => setIncludeCashBench((v) => !v)}
                   className={cn(
-                    'inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors',
+                    'inline-flex h-8 cursor-pointer items-center rounded-lg border px-2.5 text-xs font-medium transition-colors',
                     includeCashBench
-                      ? 'border-border bg-secondary text-foreground'
-                      : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground'
                   )}
                 >
                   {t.cashBenchLabel}
@@ -1479,6 +1684,8 @@ export function PlannerView({
             </TabsContent>
           </Tabs>
         </Card>
+          </>
+        )}
       </div>
     </div>
   )

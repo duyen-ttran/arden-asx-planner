@@ -133,6 +133,11 @@ export interface Translations {
   cashBenchLabel: string
   activeScenario: string
   vsActive: string
+  compareSelectFunds: string
+  compareSearchPlaceholder: string
+  compareLimitHint: (selected: number, max: number) => string
+  compareClearAll: string
+  compareRemoveFund: (ticker: string) => string
   // Yearly Schedule Table
   colYear: string
   colDate: string
@@ -297,6 +302,13 @@ export interface Translations {
   investmentsSearchPlaceholder: string
   investmentsEmpty: string
   investmentsEmptyFirst: string
+  selectAssetPlaceholder: string
+  plannerEmptyTitle: string
+  plannerEmptyDesc: string
+  plannerSelectFundHint: string
+  quickPlanEmptyHint: string
+  yearsPlaceholder: string
+  amountPlaceholder: string
   // Reusable DataGrid
   gridRowsPerPage: string
   gridShowingRange: (start: number, end: number, total: number) => string
@@ -466,6 +478,11 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     cashBenchLabel: 'Cash benchmark (4.5%)',
     activeScenario: 'Active plan',
     vsActive: 'compared to active plan',
+    compareSelectFunds: 'Select funds',
+    compareSearchPlaceholder: 'Search any ETF or stock',
+    compareLimitHint: (selected, max) => `${selected} of ${max} selected`,
+    compareClearAll: 'Clear',
+    compareRemoveFund: (ticker) => `Remove ${ticker} from comparison`,
     colYear: 'Year',
     colDate: 'Date',
     colContributed: 'Total contributed',
@@ -650,6 +667,15 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     investmentsSearchPlaceholder: 'Search ticker, fund name, broker, or note',
     investmentsEmpty: 'No investments match your search or filters.',
     investmentsEmptyFirst: 'No investments logged yet. Select "Add investment" to record your first purchase.',
+    selectAssetPlaceholder: 'Select an ETF or stock',
+    plannerEmptyTitle: 'Start your investment plan',
+    plannerEmptyDesc:
+      'Select a fund or custom return rate, enter your investment amount, and set a time horizon to see your compounding projection.',
+    plannerSelectFundHint: 'Select a fund above to view its historical returns and overview.',
+    quickPlanEmptyHint:
+      'Enter an amount and time horizon in the planner to preview compounding growth for this fund.',
+    yearsPlaceholder: '1–50',
+    amountPlaceholder: '0',
     gridRowsPerPage: 'Rows per page',
     gridShowingRange: (start, end, total) => `Showing ${start}–${end} of ${total}`,
     gridSelectedCount: (n) => `${n} selected`,
@@ -813,6 +839,11 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     cashBenchLabel: 'Tiền gửi tham chiếu (4.5%)',
     activeScenario: 'Kịch bản hiện tại',
     vsActive: 'so với kế hoạch hiện tại',
+    compareSelectFunds: 'Chọn quỹ',
+    compareSearchPlaceholder: 'Tìm quỹ ETF hoặc cổ phiếu',
+    compareLimitHint: (selected, max) => `Đã chọn ${selected} / ${max}`,
+    compareClearAll: 'Xóa tất cả',
+    compareRemoveFund: (ticker) => `Bỏ ${ticker} khỏi so sánh`,
     colYear: 'Năm',
     colDate: 'Mốc thời gian',
     colContributed: 'Tổng vốn đã góp',
@@ -997,6 +1028,15 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     investmentsSearchPlaceholder: 'Tìm mã, tên quỹ, nền tảng hoặc ghi chú',
     investmentsEmpty: 'Không có khoản đầu tư nào khớp với tìm kiếm hoặc bộ lọc.',
     investmentsEmptyFirst: 'Chưa có khoản đầu tư nào. Chọn "Thêm khoản đầu tư" để ghi nhận lần mua đầu tiên.',
+    selectAssetPlaceholder: 'Chọn quỹ ETF hoặc cổ phiếu',
+    plannerEmptyTitle: 'Bắt đầu lập kế hoạch đầu tư',
+    plannerEmptyDesc:
+      'Chọn quỹ hoặc tỷ suất sinh lời tùy chỉnh, nhập số tiền đầu tư và khoảng thời gian để xem dự phóng lãi kép.',
+    plannerSelectFundHint: 'Chọn một mã quỹ ở trên để xem tổng quan và lợi nhuận lịch sử.',
+    quickPlanEmptyHint:
+      'Nhập số tiền và thời gian trong công cụ lập kế hoạch để xem dự phóng tăng trưởng cho mã này.',
+    yearsPlaceholder: '1–50',
+    amountPlaceholder: '0',
     gridRowsPerPage: 'Số dòng mỗi trang',
     gridShowingRange: (start, end, total) => `Hiển thị ${start}–${end} trên ${total}`,
     gridSelectedCount: (n) => `Đã chọn ${n}`,

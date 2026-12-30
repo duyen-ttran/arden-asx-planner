@@ -38,7 +38,7 @@ export function AssetCombobox({
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
   const selected = useMemo(
-    () => assets.find((a) => a.ticker === selectedTicker) || assets[0],
+    () => (selectedTicker ? assets.find((a) => a.ticker === selectedTicker) ?? null : null),
     [assets, selectedTicker]
   )
 
@@ -111,22 +111,26 @@ export function AssetCombobox({
             'flex w-full items-center justify-between gap-2 rounded-lg border border-input bg-card px-3 py-2.5 text-left shadow-xs transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer'
           )}
         >
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold tracking-tight text-foreground">
-                {selected?.ticker}
-              </span>
-              <Badge variant="secondary" className="px-1.5 py-0 text-xs font-medium">
-                {selected?.market || 'ASX'}
-              </Badge>
-              <span className="ml-auto text-xs font-medium tabular-nums text-foreground">
-                {selected
-                  ? formatAssetPrice(selected.price, selected.currency, currency, fxRate, audToUsd, { decimals: 2, lang })
-                  : '—'}
-              </span>
+          {selected ? (
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold tracking-tight text-foreground">
+                  {selected.ticker}
+                </span>
+                <Badge variant="secondary" className="px-1.5 py-0 text-xs font-medium">
+                  {selected.market || 'ASX'}
+                </Badge>
+                <span className="ml-auto text-xs font-medium tabular-nums text-foreground">
+                  {formatAssetPrice(selected.price, selected.currency, currency, fxRate, audToUsd, { decimals: 2, lang })}
+                </span>
+              </div>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">{selected.name}</p>
             </div>
-            <p className="mt-0.5 truncate text-xs text-muted-foreground">{selected?.name}</p>
-          </div>
+          ) : (
+            <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
+              {t.selectAssetPlaceholder}
+            </span>
+          )}
           <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground" />
         </button>
       </Popover.Trigger>

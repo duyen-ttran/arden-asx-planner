@@ -196,8 +196,8 @@ export function TrackerView({
     {
       id: 'watchlist',
       header: '',
-      headerClassName: 'w-9 px-2',
-      cellClassName: 'w-9 px-2',
+      headerClassName: 'w-10 min-w-[40px] px-2',
+      cellClassName: 'w-10 min-w-[40px] px-2',
       cell: (asset) => {
         const starred = watchlist.includes(asset.ticker)
         return (
@@ -228,9 +228,9 @@ export function TrackerView({
       sortable: true,
       defaultSortDir: 'asc',
       sortValue: (a) => a.ticker,
-      headerMaxWidth: 'max-w-[140px]',
-      headerClassName: 'px-2.5',
-      cellClassName: 'min-w-[145px] max-w-[195px] px-2.5',
+      headerMaxWidth: 'max-w-[180px]',
+      headerClassName: 'min-w-[230px] px-3',
+      cellClassName: 'min-w-[230px] px-3',
       cell: (asset) => {
         const market = asset.market || 'ASX'
         const role = ASSET_INSIGHTS[asset.ticker]?.role[lang]
@@ -254,7 +254,7 @@ export function TrackerView({
                 <span className="hidden text-xs text-muted-foreground 2xl:inline">{role}</span>
               )}
             </div>
-            <div className="mt-0.5 max-w-[175px] truncate text-xs text-muted-foreground">
+            <div className="mt-0.5 max-w-[230px] truncate text-xs text-muted-foreground">
               {asset.name}
             </div>
           </div>
@@ -264,14 +264,14 @@ export function TrackerView({
     {
       id: 'trend5y',
       header: t.colTrend5y,
-      headerMaxWidth: 'max-w-[90px]',
-      headerClassName: 'hidden px-2.5 xl:table-cell',
-      cellClassName: 'hidden px-2.5 xl:table-cell',
+      headerMaxWidth: 'max-w-[110px]',
+      headerClassName: 'min-w-[110px] px-3',
+      cellClassName: 'min-w-[110px] px-3',
       cell: (asset) => (
         <Sparkline
           history={asset.history}
           positive={(asset.cagr['5y'] ?? asset.cagr['3y'] ?? 0) >= 0}
-          width={76}
+          width={80}
           height={26}
         />
       ),
@@ -283,9 +283,9 @@ export function TrackerView({
       sortable: true,
       defaultSortDir: 'desc',
       sortValue: (a) => convertToAud(a.price, a.currency, fxRate, audToUsd),
-      headerMaxWidth: 'max-w-[84px]',
-      headerClassName: 'px-2.5',
-      cellClassName: 'whitespace-nowrap px-2.5 font-medium tabular-nums text-foreground',
+      headerMaxWidth: 'max-w-[110px]',
+      headerClassName: 'min-w-[110px] px-3',
+      cellClassName: 'min-w-[110px] whitespace-nowrap px-3 font-medium tabular-nums text-foreground',
       cell: (asset) =>
         formatAssetPrice(asset.price, asset.currency, currency, fxRate, audToUsd, {
           decimals: 2,
@@ -299,9 +299,9 @@ export function TrackerView({
       sortable: true,
       defaultSortDir: 'desc',
       sortValue: (a) => a.changePercent,
-      headerMaxWidth: 'max-w-[92px]',
-      headerClassName: 'px-2.5',
-      cellClassName: 'whitespace-nowrap px-2.5 tabular-nums',
+      headerMaxWidth: 'max-w-[110px]',
+      headerClassName: 'min-w-[110px] px-3',
+      cellClassName: 'min-w-[110px] whitespace-nowrap px-3 tabular-nums',
       cell: (asset) => (
         <Badge variant={asset.changePercent >= 0 ? 'gain' : 'loss'}>
           {formatPct(asset.changePercent, { signed: true })}
@@ -315,9 +315,9 @@ export function TrackerView({
       sortable: true,
       defaultSortDir: 'desc',
       sortValue: (a) => a.cagr['1y'] ?? -999,
-      headerMaxWidth: 'max-w-[92px]',
-      headerClassName: 'hidden px-2.5 2xl:table-cell',
-      cellClassName: 'hidden whitespace-nowrap px-2.5 font-medium tabular-nums 2xl:table-cell',
+      headerMaxWidth: 'max-w-[115px]',
+      headerClassName: 'min-w-[115px] px-3',
+      cellClassName: 'min-w-[115px] whitespace-nowrap px-3 font-medium tabular-nums',
       cell: (asset) => (
         <span
           className={cn(
@@ -339,9 +339,9 @@ export function TrackerView({
       sortable: true,
       defaultSortDir: 'desc',
       sortValue: (a) => a.cagr['5y'] ?? a.cagr['3y'] ?? -999,
-      headerMaxWidth: 'max-w-[98px]',
-      headerClassName: 'px-2.5',
-      cellClassName: 'whitespace-nowrap px-2.5 font-semibold tabular-nums',
+      headerMaxWidth: 'max-w-[125px]',
+      headerClassName: 'min-w-[125px] px-3',
+      cellClassName: 'min-w-[125px] whitespace-nowrap px-3 font-semibold tabular-nums',
       cell: (asset) => {
         const val = asset.cagr['5y'] ?? asset.cagr['3y']
         return (
@@ -367,9 +367,9 @@ export function TrackerView({
       sortable: true,
       defaultSortDir: 'desc',
       sortValue: (a) => a.cagr['10y'] ?? -999,
-      headerMaxWidth: 'max-w-[100px]',
-      headerClassName: 'hidden px-2.5 2xl:table-cell',
-      cellClassName: 'hidden whitespace-nowrap px-2.5 tabular-nums text-muted-foreground 2xl:table-cell',
+      headerMaxWidth: 'max-w-[125px]',
+      headerClassName: 'min-w-[125px] px-3',
+      cellClassName: 'min-w-[125px] whitespace-nowrap px-3 tabular-nums text-muted-foreground',
       cell: (asset) => formatPct(asset.cagr['10y'], { signed: true, decimals: 1 }),
     },
     {
@@ -379,9 +379,9 @@ export function TrackerView({
       sortable: true,
       defaultSortDir: 'desc',
       sortValue: (a) => a.dividendYield,
-      headerMaxWidth: 'max-w-[94px]',
-      headerClassName: 'hidden px-2.5 xl:table-cell',
-      cellClassName: 'hidden whitespace-nowrap px-2.5 tabular-nums text-foreground xl:table-cell',
+      headerMaxWidth: 'max-w-[120px]',
+      headerClassName: 'min-w-[120px] px-3',
+      cellClassName: 'min-w-[120px] whitespace-nowrap px-3 tabular-nums text-foreground',
       cell: (asset) => `${asset.dividendYield.toFixed(2)}%`,
     },
     {
@@ -391,18 +391,18 @@ export function TrackerView({
       sortable: true,
       defaultSortDir: 'asc',
       sortValue: (a) => a.mer,
-      headerMaxWidth: 'max-w-[104px]',
-      headerClassName: 'hidden 2xl:table-cell',
-      cellClassName: 'hidden whitespace-nowrap tabular-nums text-muted-foreground 2xl:table-cell',
+      headerMaxWidth: 'max-w-[125px]',
+      headerClassName: 'min-w-[125px] px-3',
+      cellClassName: 'min-w-[125px] whitespace-nowrap px-3 tabular-nums text-muted-foreground',
       cell: (asset) => (asset.mer > 0 ? `${asset.mer.toFixed(2)}%` : '—'),
     },
     {
       id: 'action',
       header: t.colAction,
       align: 'right',
-      headerMaxWidth: 'max-w-[84px]',
-      headerClassName: 'pr-4',
-      cellClassName: 'whitespace-nowrap pr-4',
+      headerMaxWidth: 'max-w-[96px]',
+      headerClassName: 'min-w-[96px] pl-3 pr-4',
+      cellClassName: 'min-w-[96px] whitespace-nowrap pl-3 pr-4',
       cell: (asset) => (
         <div onClick={(e) => e.stopPropagation()}>
           <Button

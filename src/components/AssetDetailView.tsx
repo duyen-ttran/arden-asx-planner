@@ -576,21 +576,29 @@ export function AssetDetailView({
               </h2>
               <p className="text-xs leading-relaxed text-muted-foreground">{t.quickPlanSubtitle}</p>
             </div>
-            <div className="space-y-1 rounded-xl bg-muted/50 p-4">
-              <div className="text-xs text-muted-foreground">
-                {t.etfHorizonBadge(asset.ticker, t.horizonLabels[resolved5y.usedHorizon])} ({formatPct(resolved5y.rate, { decimals: 1 })})
-              </div>
-              <div className="break-words text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-                {fmtAud(quickPreview.finalBalance)}
-              </div>
-              <div className={cn('text-xs font-medium tabular-nums', quickPreview.totalGrowth >= 0 ? 'text-gain' : 'text-loss')}>
-                {t.compoundGain(`${quickPreview.totalGrowth >= 0 ? '+' : ''}${fmtAud(quickPreview.totalGrowth)}`, quickPreview.totalGrowth >= 0)}
-              </div>
-            </div>
+            {plannerParams.initialAmount > 0 || plannerParams.contributionAmount > 0 ? (
+              <>
+                <div className="space-y-1 rounded-xl bg-muted/50 p-4">
+                  <div className="text-xs text-muted-foreground">
+                    {t.etfHorizonBadge(asset.ticker, t.horizonLabels[resolved5y.usedHorizon])} ({formatPct(resolved5y.rate, { decimals: 1 })})
+                  </div>
+                  <div className="break-words text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+                    {fmtAud(quickPreview.finalBalance)}
+                  </div>
+                  <div className={cn('text-xs font-medium tabular-nums', quickPreview.totalGrowth >= 0 ? 'text-gain' : 'text-loss')}>
+                    {t.compoundGain(`${quickPreview.totalGrowth >= 0 ? '+' : ''}${fmtAud(quickPreview.totalGrowth)}`, quickPreview.totalGrowth >= 0)}
+                  </div>
+                </div>
+                <p className="text-xs text-muted-foreground">{t.quickPlanDisclaimer}</p>
+              </>
+            ) : (
+              <p className="rounded-xl bg-muted/40 p-3.5 text-xs leading-relaxed text-muted-foreground">
+                {t.quickPlanEmptyHint}
+              </p>
+            )}
             <Button className="w-full" onClick={() => onSimulate(asset)}>
               {t.simulateInPlanner(asset.ticker)}
             </Button>
-            <p className="text-xs text-muted-foreground">{t.quickPlanDisclaimer}</p>
           </Card>
 
           {/* TradingView-style Where to Buy Suggestions */}

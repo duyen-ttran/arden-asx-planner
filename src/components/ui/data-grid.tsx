@@ -479,7 +479,7 @@ export function DataGrid<T>({
             <thead className="border-b border-border bg-muted/50">
               <tr>
                 {enableRowSelection && (
-                  <th scope="col" className="w-10 whitespace-nowrap py-2.5 pl-4 pr-1 text-left align-middle">
+                  <th scope="col" className="w-10 min-w-[40px] whitespace-nowrap py-2.5 pl-4 pr-1 text-left align-middle">
                     <GridCheckbox
                       checked={allOnPageSelected}
                       indeterminate={someOnPageSelected}
@@ -518,7 +518,7 @@ export function DataGrid<T>({
                     )}
                   >
                     {enableRowSelection && (
-                      <td className="w-10 py-3 pl-4 pr-1 align-middle" onClick={(e) => e.stopPropagation()}>
+                      <td className="w-10 min-w-[40px] py-3 pl-4 pr-1 align-middle" onClick={(e) => e.stopPropagation()}>
                         <GridCheckbox
                           checked={isSelected}
                           onToggle={() => toggleRow(rowId)}

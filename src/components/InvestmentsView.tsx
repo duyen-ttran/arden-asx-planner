@@ -611,7 +611,7 @@ export function InvestmentsView({
         <Card className="space-y-1 p-4">
           <div className="text-xs font-medium text-muted-foreground">{t.invKpiValue}</div>
           <div className="break-words text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-            {fmtAud(kpis.totalValueAud)}
+            {kpis.lotsCount > 0 ? fmtAud(kpis.totalValueAud) : '—'}
           </div>
           <p className="text-xs text-muted-foreground tabular-nums">
             {t.invPositionsMeta(kpis.lotsCount, kpis.uniqueCount)}
@@ -621,10 +621,12 @@ export function InvestmentsView({
         <Card className="space-y-1 p-4">
           <div className="text-xs font-medium text-muted-foreground">{t.invKpiInvested}</div>
           <div className="break-words text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-            {fmtAud(kpis.totalCostAud)}
+            {kpis.lotsCount > 0 ? fmtAud(kpis.totalCostAud) : '—'}
           </div>
           <p className="text-xs text-muted-foreground tabular-nums">
-            {t.invFeesMeta(fmtAud(kpis.totalFeesAud, { decimals: currency === 'AUD' ? 2 : 0 }))}
+            {kpis.lotsCount > 0
+              ? t.invFeesMeta(fmtAud(kpis.totalFeesAud, { decimals: currency === 'AUD' ? 2 : 0 }))
+              : '—'}
           </p>
         </Card>
 
@@ -633,28 +635,38 @@ export function InvestmentsView({
           <div
             className={cn(
               'break-words text-2xl font-semibold tracking-tight tabular-nums',
-              kpis.totalReturnAud >= 0 ? 'text-gain' : 'text-loss'
+              kpis.lotsCount === 0
+                ? 'text-foreground'
+                : kpis.totalReturnAud >= 0
+                  ? 'text-gain'
+                  : 'text-loss'
             )}
           >
-            {fmtAud(kpis.totalReturnAud, { signed: true })}
+            {kpis.lotsCount > 0 ? fmtAud(kpis.totalReturnAud, { signed: true }) : '—'}
           </div>
           <p
             className={cn(
               'text-xs font-medium tabular-nums',
-              kpis.totalReturnPct >= 0 ? 'text-gain' : 'text-loss'
+              kpis.lotsCount === 0
+                ? 'text-muted-foreground'
+                : kpis.totalReturnPct >= 0
+                  ? 'text-gain'
+                  : 'text-loss'
             )}
           >
-            {t.invOverallReturnMeta(formatPct(kpis.totalReturnPct, { signed: true, decimals: 1 }))}
+            {kpis.lotsCount > 0
+              ? t.invOverallReturnMeta(formatPct(kpis.totalReturnPct, { signed: true, decimals: 1 }))
+              : '—'}
           </p>
         </Card>
 
         <Card className="space-y-1 p-4">
           <div className="text-xs font-medium text-muted-foreground">{t.invKpiDividends}</div>
           <div className="break-words text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-            {fmtAud(kpis.totalDivAud)}
+            {kpis.lotsCount > 0 ? fmtAud(kpis.totalDivAud) : '—'}
           </div>
           <p className="text-xs text-muted-foreground tabular-nums">
-            {t.invYieldMeta(`${kpis.weightedYieldPct.toFixed(2)}%`)}
+            {kpis.lotsCount > 0 ? t.invYieldMeta(`${kpis.weightedYieldPct.toFixed(2)}%`) : '—'}
           </p>
         </Card>
       </div>
