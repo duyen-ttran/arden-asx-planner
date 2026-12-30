@@ -42,7 +42,7 @@
 
 /* Notion-inspired neutral palette: white paper, warm-grey ink, hairline borders, muted semantic colours (AA contrast) */
 :root {
-  --radius: 0.5rem;
+  --radius: 0.625rem;
   --background: #ffffff;
   --foreground: #37352f;
   --card: #ffffff;

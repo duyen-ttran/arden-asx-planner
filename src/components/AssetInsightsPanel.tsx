@@ -42,21 +42,21 @@ export function AssetInsightsPanel({ asset, lang, t, compact = false }: AssetIns
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <h4 className="text-sm font-semibold text-foreground">{t.insightsHeading(asset.ticker)}</h4>
-          <Badge variant="secondary" className="text-[10px] font-medium">
+          <Badge variant="secondary" className="text-xs font-medium">
             {insight.role[lang]}
           </Badge>
           <Badge
             className={cn(
-              'border-transparent text-[10px] font-medium',
+              'border-transparent text-xs font-medium',
               RISK_STYLE[insight.riskLevel]
             )}
           >
             {t.insightsRisk}: {t.riskLabels[insight.riskLevel]}
           </Badge>
         </div>
-        <p className="text-xs leading-relaxed text-foreground/90">{insight.summary[lang]}</p>
+        <p className="text-sm leading-relaxed text-foreground/90">{insight.summary[lang]}</p>
         <div className="pt-1">
-          <div className="text-[11px] font-medium text-muted-foreground mb-1">
+          <div className="mb-1 text-xs font-medium text-muted-foreground">
             {t.insightsWhatItInvests}
           </div>
           <p className="text-xs leading-relaxed text-muted-foreground">{insight.investsIn[lang]}</p>
@@ -66,25 +66,25 @@ export function AssetInsightsPanel({ asset, lang, t, compact = false }: AssetIns
       {/* Key Profile Strip */}
       <div className="grid grid-cols-2 gap-x-5 gap-y-3 border-y border-border py-3.5 text-xs sm:grid-cols-4">
         <div>
-          <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+          <div className="text-xs font-medium text-muted-foreground">
             {t.insightsBenchmark}
           </div>
           <div className="mt-0.5 font-medium text-foreground">{insight.benchmark}</div>
         </div>
         <div>
-          <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+          <div className="text-xs font-medium text-muted-foreground">
             {t.insightsHoldings}
           </div>
           <div className="mt-0.5 font-medium tabular-nums text-foreground">{insight.holdingsCount}</div>
         </div>
         <div>
-          <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+          <div className="text-xs font-medium text-muted-foreground">
             {t.insightsDistributions}
           </div>
           <div className="mt-0.5 font-medium text-foreground">{insight.distributionFreq[lang]}</div>
         </div>
         <div>
-          <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+          <div className="text-xs font-medium text-muted-foreground">
             {t.insightsCurrency}
           </div>
           <div className="mt-0.5 font-medium text-foreground">{insight.currency[lang]}</div>

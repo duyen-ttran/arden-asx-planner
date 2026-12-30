@@ -1,4 +1,5 @@
 export type AssetType = 'ETF' | 'STOCK'
+export type MarketExchange = 'ASX' | 'US' | 'HOSE'
 
 export interface PricePoint {
   date: string
@@ -23,6 +24,7 @@ export interface CagrMap {
 export interface AsxAsset {
   ticker: string
   symbol: string
+  market?: MarketExchange
   name: string
   shortName: string
   assetType: AssetType
@@ -51,6 +53,7 @@ export interface AsxAsset {
 export interface AsxSearchResult {
   ticker: string
   symbol: string
+  market?: MarketExchange
   name: string
   assetType: AssetType
   exchange: string
@@ -60,6 +63,17 @@ export type ContributionFrequency = 'weekly' | 'fortnightly' | 'monthly' | 'quar
 export type ReturnHorizon = '1y' | '3y' | '5y' | '10y' | 'max'
 export type PlannerMode = 'etf' | 'custom'
 export type HorizonMode = 'duration' | 'dates'
+export type DisplayCurrency = 'AUD' | 'VND'
+export type FxRateMode = 'live' | 'custom'
+
+export interface CurrencySettings {
+  currency: DisplayCurrency
+  fxMode: FxRateMode
+  liveRate: number
+  customRate: number
+  audToUsdRate: number
+  liveUpdatedAt: string | null
+}
 
 export interface ProjectionParams {
   initialAmount: number
@@ -129,4 +143,18 @@ export interface SavedPlan {
   realFinalBalance: number
   totalContributed: number
   totalGrowth: number
+}
+
+export interface InvestmentHolding {
+  id: string
+  date: string // Purchase date YYYY-MM-DD
+  ticker: string
+  assetName: string
+  market: MarketExchange
+  units: number
+  buyPrice: number // Purchase price per unit in nativeCurrency
+  nativeCurrency: 'AUD' | 'USD' | 'VND'
+  fee: number // Brokerage fee in nativeCurrency
+  broker: string
+  note?: string
 }

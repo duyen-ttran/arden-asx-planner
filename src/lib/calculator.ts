@@ -1,6 +1,7 @@
 import type {
   AsxAsset,
   ContributionFrequency,
+  DisplayCurrency,
   ProjectionParams,
   ProjectionSummary,
   ReturnHorizon,
@@ -317,20 +318,28 @@ export function buildHistoricalSeries(
   })
 }
 
-export function exportProjectionCsv(rows: YearlyProjectionRow[], filename: string) {
+export function exportProjectionCsv(
+  rows: YearlyProjectionRow[],
+  filename: string,
+  currency: DisplayCurrency = 'AUD',
+  fxRate = 1
+) {
+  const mult = currency === 'VND' && Number.isFinite(fxRate) && fxRate > 0 ? fxRate : 1
+  const dec = currency === 'VND' ? 0 : 2
+  const fmt = (v: number) => (v * mult).toFixed(dec)
   const headers = [
     'Year',
     'Date',
-    'Starting Balance (AUD)',
-    'Period Contribution (AUD)',
-    'Total Contributed (AUD)',
-    'Period Growth (AUD)',
-    'Cumulative Growth (AUD)',
-    'Est. Annual Dividends (AUD)',
-    'Cumulative Dividends (AUD)',
-    'Est. Fees (AUD)',
-    'Ending Balance (AUD)',
-    'Real Value Today AUD',
+    `Starting Balance (${currency})`,
+    `Period Contribution (${currency})`,
+    `Total Contributed (${currency})`,
+    `Period Growth (${currency})`,
+    `Cumulative Growth (${currency})`,
+    `Estimated Annual Dividends (${currency})`,
+    `Cumulative Dividends (${currency})`,
+    `Estimated Fees (${currency})`,
+    `Ending Balance (${currency})`,
+    `Today's Value (${currency})`,
   ]
   const lines = [
     headers.join(','),
@@ -338,16 +347,16 @@ export function exportProjectionCsv(rows: YearlyProjectionRow[], filename: strin
       [
         r.year,
         r.isoDate,
-        r.startingBalance.toFixed(2),
-        r.yearContribution.toFixed(2),
-        r.totalContributed.toFixed(2),
-        r.yearGrowth.toFixed(2),
-        r.totalGrowth.toFixed(2),
-        r.yearDividends.toFixed(2),
-        r.cumulativeDividends.toFixed(2),
-        r.yearFees.toFixed(2),
-        r.endingBalance.toFixed(2),
-        r.realBalance.toFixed(2),
+        fmt(r.startingBalance),
+        fmt(r.yearContribution),
+        fmt(r.totalContributed),
+        fmt(r.yearGrowth),
+        fmt(r.totalGrowth),
+        fmt(r.yearDividends),
+        fmt(r.cumulativeDividends),
+        fmt(r.yearFees),
+        fmt(r.endingBalance),
+        fmt(r.realBalance),
       ].join(',')
     ),
   ]

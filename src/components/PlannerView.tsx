@@ -12,23 +12,23 @@ import {
 } from 'recharts'
 import {
   ArrowUpRight,
-  BookmarkPlus,
-  Calendar,
-  Check,
+  Bookmark,
+  BookmarkCheck,
   ChevronDown,
-  Download,
+  Coins,
   Info,
-  Plus,
-  SlidersHorizontal,
-  X,
+  Loader2,
+  Percent,
+  Scale,
+  TrendingUp,
+  Wallet,
 } from 'lucide-react'
-import { cn, formatAud, formatPct } from '@/lib/utils'
+import { cn, formatMoney, formatPct } from '@/lib/utils'
 import {
   addYearsIso,
   calculateProjection,
   exportProjectionCsv,
   FREQUENCY_META,
-  HORIZON_LABELS,
   resolveAssetCagr,
   resolveDateBounds,
   toIsoDate,
@@ -36,6 +36,7 @@ import {
 import type {
   AsxAsset,
   ContributionFrequency,
+  CurrencySettings,
   HorizonMode,
   PlannerMode,
   ProjectionParams,
@@ -45,10 +46,11 @@ import type { Language, Translations } from '@/lib/i18n'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Slider } from '@/components/ui/slider'
+import { NumberField } from '@/components/ui/number-field'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Separator } from '@/components/ui/separator'
+import { TableHeaderCell } from '@/components/ui/data-grid'
 import {
   Tooltip,
   TooltipContent,
@@ -56,6 +58,7 @@ import {
 } from '@/components/ui/tooltip'
 import { AssetCombobox } from '@/components/AssetCombobox'
 import { AssetInsightsPanel } from '@/components/AssetInsightsPanel'
+import { ASSET_INSIGHTS } from '@/data/assetInsights'
 
 interface PlannerViewProps {
   assets: AsxAsset[]
@@ -70,6 +73,13 @@ interface PlannerViewProps {
   onLoadRemoteTicker: (ticker: string) => Promise<AsxAsset | null>
   onOpenAssetDetail: (asset: AsxAsset) => void
   onSavePlan: () => void
+  currencySettings: CurrencySettings
+  onCurrencySettingsChange: (patch: Partial<CurrencySettings>) => void
+  fxRate: number
+  audToVnd: number
+  audToUsd: number
+  fxLoading: boolean
+  onRefreshFxRate: () => void
   lang: Language
   t: Translations
 }
@@ -79,9 +89,9 @@ const FREQUENCIES: ContributionFrequency[] = ['weekly', 'fortnightly', 'monthly'
 const HORIZONS: ReturnHorizon[] = ['1y', '3y', '5y', '10y', 'max']
 const QUICK_YEAR_OFFSETS = [5, 10, 15, 20, 30]
 const CUSTOM_PRESETS = [
-  { rate: 5.5, yield: 3.5 },
-  { rate: 7.5, yield: 3.0 },
-  { rate: 9.5, yield: 2.5 },
+  { rate: 6.0, yield: 3.5 },
+  { rate: 8.0, yield: 3.0 },
+  { rate: 10.0, yield: 2.5 },
   { rate: 12.0, yield: 1.5 },
 ]
 
@@ -98,6 +108,13 @@ export function PlannerView({
   onLoadRemoteTicker,
   onOpenAssetDetail,
   onSavePlan,
+  currencySettings,
+  onCurrencySettingsChange,
+  fxRate,
+  audToVnd,
+  audToUsd,
+  fxLoading,
+  onRefreshFxRate,
   lang,
   t,
 }: PlannerViewProps) {
@@ -109,16 +126,31 @@ export function PlannerView({
   const [savedFlash, setSavedFlash] = useState(false)
 
   const [todayIso] = useState(() => toIsoDate(new Date()))
-  const [yearsDraft, setYearsDraft] = useState<string | null>(null)
   const horizonMode: HorizonMode = params.horizonMode || 'duration'
   const startIsoDefault = params.startDate || todayIso
   const endIsoDefault = params.endDate || addYearsIso(startIsoDefault, params.years)
+
+  const currency = currencySettings.currency
+  const isVnd = currency === 'VND'
+  const amountStep = isVnd ? 1_000_000 : 100
+  const amountPrefix = isVnd ? undefined : '$'
+  const amountSuffix = isVnd ? '₫' : undefined
+  const yAxisWidth = isVnd ? 88 : 66
+  const formattedFxRate = `${Math.round(fxRate).toLocaleString('en-US')} ₫`
+
+  const fmt = (audVal: number, opts?: { compact?: boolean; decimals?: number }) =>
+    formatMoney(audVal, currency, fxRate, { ...opts, lang })
+
+  const toDisplayAmount = (audVal: number) =>
+    isVnd ? Math.round(audVal * fxRate) : Math.round(audVal)
+
+  const fromDisplayAmount = (displayVal: number) =>
+    isVnd ? Math.max(0, displayVal / Math.max(1, fxRate)) : Math.max(0, displayVal)
 
   const selectedAsset = useMemo(
     () => assets.find((a) => a.ticker === selectedTicker) || assets[0],
     [assets, selectedTicker]
   )
-
 
   const resolved = useMemo(() => {
     if (!selectedAsset) return { rate: params.annualReturnPct, usedHorizon: horizon, fellBack: false }
@@ -256,14 +288,13 @@ export function PlannerView({
     )
   }
 
-
   const switchHorizonMode = (nextMode: HorizonMode) => {
     if (nextMode === 'dates') {
       const s = params.startDate || todayIso
       const e = params.endDate || addYearsIso(s, params.years)
       onParamsChange({ horizonMode: 'dates', startDate: s, endDate: e })
     } else {
-      const roundedYrs = Math.max(1, Math.min(45, Math.round(summary.exactYears)))
+      const roundedYrs = Math.max(1, Math.min(50, Math.round(summary.exactYears)))
       onParamsChange({ horizonMode: 'duration', years: roundedYrs })
     }
   }
@@ -271,32 +302,47 @@ export function PlannerView({
   const freqInfo = FREQUENCY_META[params.frequency]
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[372px_minmax(0,1fr)] lg:items-start">
-      {/* Left Control Column */}
-      <Card className="p-5 space-y-5 lg:sticky lg:top-20">
-        {/* Mode Switcher */}
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[380px_minmax(0,1fr)] lg:items-start">
+      {/* Left Column — ReUI Plan Parameters Card */}
+      <Card className="space-y-5 p-5 lg:sticky lg:top-20">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-base font-semibold tracking-tight text-foreground">
+            {t.planParametersTitle}
+          </h2>
+          <Badge variant="outline" className="text-xs font-medium tabular-nums">
+            {isVnd ? 'VND (₫)' : 'AUD ($)'}
+          </Badge>
+        </div>
+
+        {/* Calculation Basis */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted-foreground">{t.calculationBasis}</span>
+            <span className="text-sm font-medium text-foreground">{t.calculationBasis}</span>
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
                   type="button"
-                  className="text-muted-foreground hover:text-foreground transition-colors cursor-help"
+                  aria-label={t.basisTooltip}
+                  className="cursor-help text-muted-foreground transition-colors hover:text-foreground"
                 >
-                  <Info className="h-3.5 w-3.5" />
+                  <Info className="h-4 w-4" />
                 </button>
               </TooltipTrigger>
-              <TooltipContent>{t.basisTooltip}</TooltipContent>
+              <TooltipContent className="max-w-xs">{t.basisTooltip}</TooltipContent>
             </Tooltip>
           </div>
-          <div className="grid grid-cols-2 rounded-lg bg-muted p-1">
+          <div
+            role="group"
+            aria-label={t.calculationBasis}
+            className="grid grid-cols-2 rounded-lg bg-muted p-1"
+          >
             <button
               id="mode-etf-btn"
               type="button"
+              aria-pressed={mode === 'etf'}
               onClick={() => onModeChange('etf')}
               className={cn(
-                'rounded-md px-3 py-1.5 text-xs font-medium transition-all cursor-pointer',
+                'cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
                 mode === 'etf'
                   ? 'bg-card text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground'
@@ -307,9 +353,10 @@ export function PlannerView({
             <button
               id="mode-custom-btn"
               type="button"
+              aria-pressed={mode === 'custom'}
               onClick={() => onModeChange('custom')}
               className={cn(
-                'rounded-md px-3 py-1.5 text-xs font-medium transition-all cursor-pointer',
+                'cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
                 mode === 'custom'
                   ? 'bg-card text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground'
@@ -320,7 +367,7 @@ export function PlannerView({
           </div>
         </div>
 
-        {/* ETF Selection or Custom Return Rate */}
+        {/* Fund Selection or Custom Return Rate */}
         {mode === 'etf' && selectedAsset ? (
           <div className="space-y-3">
             <AssetCombobox
@@ -328,42 +375,85 @@ export function PlannerView({
               selectedTicker={selectedTicker}
               onSelect={(asset) => onSelectTicker(asset.ticker)}
               onLoadRemoteTicker={onLoadRemoteTicker}
+              currency={currency}
+              fxRate={audToVnd}
+              audToUsd={audToUsd}
               lang={lang}
               t={t}
             />
 
-            {/* Compact live asset strip */}
-            <div className="flex items-center justify-between rounded-md bg-muted/60 px-3 py-2 text-xs">
-              <div className="flex items-center gap-2">
-                <Badge
-                  variant={selectedAsset.changePercent >= 0 ? 'gain' : 'loss'}
-                  className="tabular-nums font-medium"
-                >
-                  {formatPct(selectedAsset.changePercent, { signed: true })} {t.col1d}
-                </Badge>
-                <span className="text-muted-foreground tabular-nums">
-                  {t.yieldLabel} {selectedAsset.dividendYield.toFixed(2)}%
-                </span>
+            {/* Compact Fund Overview Card */}
+            <div className="space-y-3 rounded-xl border border-border bg-muted/35 p-3.5">
+              <div className="space-y-1">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-sm font-semibold leading-snug text-foreground">
+                    {selectedAsset.name}
+                  </h3>
+                  <Badge variant="outline" className="shrink-0 text-xs font-normal">
+                    {selectedAsset.market || 'ASX'}
+                  </Badge>
+                </div>
+                <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
+                  {ASSET_INSIGHTS[selectedAsset.ticker]?.summary[lang] || selectedAsset.description}
+                </p>
               </div>
-              <button
+
+              <div className="grid grid-cols-3 gap-2 border-t border-border/70 pt-2.5 text-xs tabular-nums">
+                <div>
+                  <div className="text-muted-foreground">{t.horizonLabels[resolved.usedHorizon]}</div>
+                  <div
+                    className={cn(
+                      'mt-0.5 font-semibold',
+                      resolved.rate >= 0 ? 'text-gain' : 'text-loss'
+                    )}
+                  >
+                    {formatPct(resolved.rate, { signed: true, decimals: 1 })}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">{t.col1d}</div>
+                  <div
+                    className={cn(
+                      'mt-0.5 font-semibold',
+                      selectedAsset.changePercent >= 0 ? 'text-gain' : 'text-loss'
+                    )}
+                  >
+                    {formatPct(selectedAsset.changePercent, { signed: true })}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">{t.yieldLabel}</div>
+                  <div className="mt-0.5 font-semibold text-foreground">
+                    {selectedAsset.dividendYield.toFixed(2)}%
+                  </div>
+                </div>
+              </div>
+
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
+                className="w-full"
                 onClick={() => onOpenAssetDetail(selectedAsset)}
-                className="inline-flex items-center gap-0.5 font-medium text-foreground hover:underline cursor-pointer"
               >
                 {t.chartLink}
-                <ArrowUpRight className="h-3 w-3" />
-              </button>
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
             </div>
 
-            {/* Historical CAGR Horizon Picker */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
+            {/* Historical Return Window */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-muted-foreground">{t.historicalWindow}</span>
-                <span className="text-[11px] font-medium tabular-nums text-gain">
+                <span className="text-xs font-medium tabular-nums text-gain">
                   {formatPct(resolved.rate, { signed: true, decimals: 2 })} {t.grossPa}
                 </span>
               </div>
-              <div className="grid grid-cols-5 gap-1">
+              <div
+                role="group"
+                aria-label={t.historicalWindow}
+                className="grid grid-cols-2 gap-1.5 sm:grid-cols-3"
+              >
                 {HORIZONS.map((h) => {
                   const raw = selectedAsset.cagr[h]
                   const isActive = horizon === h
@@ -373,33 +463,34 @@ export function PlannerView({
                       key={h}
                       type="button"
                       disabled={!available}
+                      aria-pressed={isActive}
                       onClick={() => onHorizonChange(h)}
                       className={cn(
-                        'flex flex-col items-center rounded-md border py-1.5 px-1 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
+                        'flex cursor-pointer flex-col items-start rounded-lg border px-2.5 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-40',
                         isActive
                           ? 'border-primary bg-primary text-primary-foreground shadow-xs'
                           : 'border-border bg-card text-foreground hover:bg-accent'
                       )}
                     >
-                      <span className="text-[10px] font-semibold tracking-wide">{HORIZON_LABELS[h]}</span>
+                      <span className="text-xs font-medium">{t.horizonLabels[h]}</span>
                       <span
                         className={cn(
-                          'text-[10px] tabular-nums mt-0.5',
+                          'mt-0.5 text-xs tabular-nums',
                           isActive ? 'text-primary-foreground/85' : 'text-muted-foreground'
                         )}
                       >
-                        {available ? `${raw.toFixed(1)}%` : 'n/a'}
+                        {available ? `${raw.toFixed(1)}%` : t.unavailableLabel}
                       </span>
                     </button>
                   )
                 })}
               </div>
               {resolved.fellBack && (
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {t.fallbackNote(
                     selectedAsset.ticker,
                     selectedAsset.historySpanYears,
-                    HORIZON_LABELS[resolved.usedHorizon],
+                    t.horizonLabels[resolved.usedHorizon],
                     resolved.rate.toFixed(2)
                   )}
                 </p>
@@ -407,52 +498,38 @@ export function PlannerView({
             </div>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-4">
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label htmlFor="custom-return-input" className="text-xs font-medium text-foreground">
-                  {t.expectedAnnualReturn}
-                </label>
-                <div className="relative w-24">
-                  <input
-                    id="custom-return-input"
-                    type="number"
-                    step="0.1"
-                    min="0"
-                    max="25"
-                    value={params.annualReturnPct}
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value)
-                      if (Number.isFinite(v))
-                        onParamsChange({ annualReturnPct: Math.min(25, Math.max(0, v)) })
-                    }}
-                    className="h-8 w-full rounded-md border border-input bg-card pl-2.5 pr-6 text-right text-xs font-semibold tabular-nums focus:outline-none focus:ring-1 focus:ring-ring"
-                  />
-                  <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-muted-foreground">
-                    %
-                  </span>
-                </div>
-              </div>
-              <Slider
-                value={[params.annualReturnPct]}
-                min={0.5}
-                max={18}
-                step={0.1}
-                onValueChange={([v]) => onParamsChange({ annualReturnPct: v })}
+              <label htmlFor="custom-return-input" className="block text-sm font-medium text-foreground">
+                {t.expectedAnnualReturn}
+              </label>
+              <NumberField
+                id="custom-return-input"
+                value={params.annualReturnPct}
+                onChange={(v) => onParamsChange({ annualReturnPct: v })}
+                min={0}
+                max={30}
+                step={0.5}
+                decimals={1}
+                suffix="%"
+                ariaLabel={t.expectedAnnualReturn}
+                decrementLabel={t.decreaseAmount(t.expectedAnnualReturn)}
+                incrementLabel={t.increaseAmount(t.expectedAnnualReturn)}
               />
-              <div className="grid grid-cols-4 gap-1">
+              <div className="grid grid-cols-4 gap-1.5">
                 {CUSTOM_PRESETS.map((preset) => (
                   <button
                     key={preset.rate}
                     type="button"
+                    aria-pressed={Math.abs(params.annualReturnPct - preset.rate) < 0.05}
                     onClick={() =>
                       onParamsChange({ annualReturnPct: preset.rate, dividendYieldPct: preset.yield })
                     }
                     className={cn(
-                      'rounded-md border px-1.5 py-1 text-[10px] font-medium transition-colors cursor-pointer',
+                      'cursor-pointer rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors',
                       Math.abs(params.annualReturnPct - preset.rate) < 0.05
                         ? 'border-primary bg-primary text-primary-foreground'
-                        : 'border-border bg-card text-muted-foreground hover:text-foreground hover:bg-accent'
+                        : 'border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground'
                     )}
                   >
                     {preset.rate}%
@@ -461,139 +538,186 @@ export function PlannerView({
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-0.5">
-              <label htmlFor="custom-yield-input" className="text-xs text-muted-foreground">
+            <div className="space-y-2">
+              <label htmlFor="custom-yield-input" className="block text-sm font-medium text-foreground">
                 {t.dividendYieldPortion}
               </label>
-              <div className="relative w-24">
-                <input
-                  id="custom-yield-input"
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  max="12"
-                  value={params.dividendYieldPct}
-                  onChange={(e) => {
-                    const v = parseFloat(e.target.value)
-                    if (Number.isFinite(v))
-                      onParamsChange({ dividendYieldPct: Math.min(12, Math.max(0, v)) })
-                  }}
-                  className="h-8 w-full rounded-md border border-input bg-card pl-2.5 pr-6 text-right text-xs font-medium tabular-nums focus:outline-none focus:ring-1 focus:ring-ring"
-                />
-                <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-muted-foreground">
-                  %
-                </span>
-              </div>
+              <NumberField
+                id="custom-yield-input"
+                value={params.dividendYieldPct}
+                onChange={(v) => onParamsChange({ dividendYieldPct: v })}
+                min={0}
+                max={15}
+                step={0.1}
+                decimals={1}
+                suffix="%"
+                ariaLabel={t.dividendYieldPortion}
+                decrementLabel={t.decreaseAmount(t.dividendYieldPortion)}
+                incrementLabel={t.increaseAmount(t.dividendYieldPortion)}
+              />
             </div>
+          </div>
+        )}
+
+        {/* Inline Exchange Rate Panel (only when VND is active) */}
+        {isVnd && (
+          <div className="space-y-2.5 rounded-lg border border-border bg-muted/40 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-foreground">{t.exchangeRateTitle}</span>
+              <span className="text-xs font-medium tabular-nums text-muted-foreground">
+                1 AUD = {formattedFxRate}
+              </span>
+            </div>
+            <div
+              role="group"
+              aria-label={t.exchangeRateTitle}
+              className="grid grid-cols-2 rounded-lg bg-muted p-0.5"
+            >
+              <button
+                type="button"
+                aria-pressed={currencySettings.fxMode === 'live'}
+                onClick={() => onCurrencySettingsChange({ fxMode: 'live' })}
+                className={cn(
+                  'cursor-pointer rounded-md px-2 py-1 text-xs font-medium transition-colors',
+                  currencySettings.fxMode === 'live'
+                    ? 'bg-card text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                {t.fxModeLive}
+              </button>
+              <button
+                type="button"
+                aria-pressed={currencySettings.fxMode === 'custom'}
+                onClick={() => onCurrencySettingsChange({ fxMode: 'custom' })}
+                className={cn(
+                  'cursor-pointer rounded-md px-2 py-1 text-xs font-medium transition-colors',
+                  currencySettings.fxMode === 'custom'
+                    ? 'bg-card text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                {t.fxModeCustom}
+              </button>
+            </div>
+            {currencySettings.fxMode === 'live' ? (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-muted-foreground">
+                  {currencySettings.liveUpdatedAt
+                    ? t.fxLiveNote(formattedFxRate)
+                    : t.fxFallbackNote(formattedFxRate)}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={onRefreshFxRate}
+                  disabled={fxLoading}
+                  className="shrink-0"
+                >
+                  {fxLoading && <Loader2 className="animate-spin" aria-hidden="true" />}
+                  {fxLoading ? t.fxRefreshing : t.fxRefreshBtn}
+                </Button>
+              </div>
+            ) : (
+              <NumberField
+                id="planner-custom-fx-input"
+                value={currencySettings.customRate}
+                onChange={(val) => onCurrencySettingsChange({ customRate: val })}
+                min={1}
+                step={100}
+                suffix="₫"
+                ariaLabel={t.fxCustomLabel}
+                decrementLabel={t.decreaseAmount(t.fxCustomLabel)}
+                incrementLabel={t.increaseAmount(t.fxCustomLabel)}
+              />
+            )}
           </div>
         )}
 
         <Separator />
 
-        {/* Core Investment Inputs */}
+        {/* Core Investment Inputs — NumberField Steppers (No Sliders) */}
         <div className="space-y-4">
-          {/* Initial Investment */}
+          {/* Starting Balance (unlimited) */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label htmlFor="initial-amount-input" className="text-xs font-medium text-foreground">
-                {t.startingBalance}
-              </label>
-              <div className="relative w-28">
-                <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
-                  $
-                </span>
-                <input
-                  id="initial-amount-input"
-                  type="number"
-                  min="0"
-                  step="500"
-                  value={params.initialAmount}
-                  onChange={(e) => {
-                    const v = parseFloat(e.target.value)
-                    onParamsChange({ initialAmount: Number.isFinite(v) ? Math.max(0, v) : 0 })
-                  }}
-                  className="h-8 w-full rounded-md border border-input bg-card pl-5 pr-2.5 text-right text-xs font-semibold tabular-nums focus:outline-none focus:ring-1 focus:ring-ring"
-                />
-              </div>
-            </div>
-            <Slider
-              value={[Math.min(params.initialAmount, 250000)]}
+            <label htmlFor="initial-amount-input" className="block text-sm font-medium text-foreground">
+              {t.startingBalance}
+            </label>
+            <NumberField
+              id="initial-amount-input"
+              value={toDisplayAmount(params.initialAmount)}
+              onChange={(val) => onParamsChange({ initialAmount: fromDisplayAmount(val) })}
               min={0}
-              max={250000}
-              step={1000}
-              onValueChange={([v]) => onParamsChange({ initialAmount: v })}
+              step={amountStep}
+              prefix={amountPrefix}
+              suffix={amountSuffix}
+              ariaLabel={t.startingBalance}
+              decrementLabel={t.decreaseAmount(t.startingBalance)}
+              incrementLabel={t.increaseAmount(t.startingBalance)}
             />
           </div>
 
-          {/* Regular Contribution + Frequency */}
+          {/* Regular Investment (unlimited) + Contribution Frequency */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label htmlFor="contribution-input" className="text-xs font-medium text-foreground">
-                {t.regularInvestment}
-              </label>
-              <div className="relative w-28">
-                <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
-                  $
-                </span>
-                <input
-                  id="contribution-input"
-                  type="number"
-                  min="0"
-                  step="50"
-                  value={params.contributionAmount}
-                  onChange={(e) => {
-                    const v = parseFloat(e.target.value)
-                    onParamsChange({ contributionAmount: Number.isFinite(v) ? Math.max(0, v) : 0 })
-                  }}
-                  className="h-8 w-full rounded-md border border-input bg-card pl-5 pr-2.5 text-right text-xs font-semibold tabular-nums focus:outline-none focus:ring-1 focus:ring-ring"
-                />
-              </div>
-            </div>
-            <Slider
-              value={[
-                Math.min(
-                  params.contributionAmount,
-                  params.frequency === 'annually' ? 50000 : params.frequency === 'quarterly' ? 15000 : 5000
-                ),
-              ]}
+            <label htmlFor="contribution-input" className="block text-sm font-medium text-foreground">
+              {t.regularInvestment}
+            </label>
+            <NumberField
+              id="contribution-input"
+              value={toDisplayAmount(params.contributionAmount)}
+              onChange={(val) => onParamsChange({ contributionAmount: fromDisplayAmount(val) })}
               min={0}
-              max={params.frequency === 'annually' ? 50000 : params.frequency === 'quarterly' ? 15000 : 5000}
-              step={params.frequency === 'annually' ? 500 : params.frequency === 'quarterly' ? 250 : 50}
-              onValueChange={([v]) => onParamsChange({ contributionAmount: v })}
+              step={amountStep}
+              prefix={amountPrefix}
+              suffix={amountSuffix}
+              ariaLabel={t.regularInvestment}
+              decrementLabel={t.decreaseAmount(t.regularInvestment)}
+              incrementLabel={t.increaseAmount(t.regularInvestment)}
             />
-            <div className="grid grid-cols-5 gap-1">
+            <div
+              role="group"
+              aria-label={t.contributionFrequency}
+              className="flex flex-wrap gap-1.5 pt-0.5"
+            >
               {FREQUENCIES.map((freq) => (
                 <button
                   key={freq}
                   type="button"
+                  aria-pressed={params.frequency === freq}
                   onClick={() => onParamsChange({ frequency: freq })}
                   className={cn(
-                    'rounded-md border py-1 text-[10px] font-medium transition-colors cursor-pointer',
+                    'cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
                     params.frequency === freq
                       ? 'border-primary bg-primary text-primary-foreground'
-                      : 'border-border bg-card text-muted-foreground hover:text-foreground hover:bg-accent'
+                      : 'border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground'
                   )}
                 >
                   {t.freqShortBtn[freq]}
                 </button>
               ))}
             </div>
-            <p className="text-[11px] text-muted-foreground tabular-nums">
-              {t.perYearInvested(formatAud(params.contributionAmount * freqInfo.periodsPerYear))}
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {t.perYearInvested(fmt(params.contributionAmount * freqInfo.periodsPerYear))}
             </p>
           </div>
 
-          {/* Investment Horizon — Duration vs Exact Date Range */}
+          {/* Time Horizon — Duration (1 to 50 years) vs Date Range */}
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-foreground">{t.timeHorizon}</span>
-              <div className="inline-flex rounded-md bg-muted p-0.5 text-[10px] font-medium">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-medium text-foreground">{t.timeHorizon}</span>
+              <div
+                role="group"
+                aria-label={t.timeHorizon}
+                className="inline-flex rounded-lg bg-muted p-0.5"
+              >
                 <button
                   id="horizon-mode-duration"
                   type="button"
+                  aria-pressed={horizonMode === 'duration'}
                   onClick={() => switchHorizonMode('duration')}
                   className={cn(
-                    'rounded px-2 py-0.5 transition-all cursor-pointer',
+                    'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
                     horizonMode === 'duration'
                       ? 'bg-card text-foreground shadow-xs'
                       : 'text-muted-foreground hover:text-foreground'
@@ -604,73 +728,44 @@ export function PlannerView({
                 <button
                   id="horizon-mode-dates"
                   type="button"
+                  aria-pressed={horizonMode === 'dates'}
                   onClick={() => switchHorizonMode('dates')}
                   className={cn(
-                    'inline-flex items-center gap-1 rounded px-2 py-0.5 transition-all cursor-pointer',
+                    'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
                     horizonMode === 'dates'
                       ? 'bg-card text-foreground shadow-xs'
                       : 'text-muted-foreground hover:text-foreground'
                   )}
                 >
-                  <Calendar className="h-2.5 w-2.5" />
                   {t.horizonModeDates}
                 </button>
               </div>
             </div>
 
             {horizonMode === 'duration' ? (
-              <>
-                <div className="flex items-center justify-between gap-3">
-                  <label htmlFor="years-input" className="text-xs font-medium text-muted-foreground">
-                    {t.yearsInputLabel}
-                  </label>
-                  <input
-                    id="years-input"
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={45}
-                    step={1}
-                    value={yearsDraft ?? String(params.years)}
-                    onChange={(e) => {
-                      const raw = e.target.value
-                      setYearsDraft(raw)
-                      const n = Math.round(Number(raw))
-                      if (raw !== '' && Number.isFinite(n) && n >= 1 && n <= 45) onParamsChange({ years: n })
-                    }}
-                    onBlur={() => {
-                      const n = Math.round(Number(yearsDraft ?? params.years))
-                      if (yearsDraft !== null && Number.isFinite(n) && yearsDraft !== '') {
-                        onParamsChange({ years: Math.min(45, Math.max(1, n)) })
-                      }
-                      setYearsDraft(null)
-                    }}
-                    className="h-9 w-20 rounded-md border border-input bg-background px-2 text-right text-sm font-medium tabular-nums text-foreground"
-                  />
-                </div>
-                <Slider
-                  aria-label={t.yearsInputLabel}
-                  value={[params.years]}
+              <div className="space-y-1.5">
+                <label htmlFor="years-input" className="sr-only">
+                  {t.yearsInputLabel}
+                </label>
+                <NumberField
+                  id="years-input"
+                  value={params.years}
+                  onChange={(v) => onParamsChange({ years: v })}
                   min={1}
-                  max={45}
+                  max={50}
                   step={1}
-                  onValueChange={([v]) => {
-                    setYearsDraft(null)
-                    onParamsChange({ years: v })
-                  }}
+                  suffix={t.yearsWordPlural}
+                  ariaLabel={t.yearsInputLabel}
+                  decrementLabel={t.decreaseAmount(t.yearsInputLabel)}
+                  incrementLabel={t.increaseAmount(t.yearsInputLabel)}
                 />
-                <div className="flex justify-between text-[10px] text-muted-foreground tabular-nums">
-                  <span>1</span>
-                  <span>{t.yearsShort(15)}</span>
-                  <span>{t.yearsShort(30)}</span>
-                  <span>{t.yearsShort(45)}</span>
-                </div>
-              </>
+                <p className="text-xs text-muted-foreground">{t.yearsHorizonHint}</p>
+              </div>
             ) : (
               <div className="space-y-2.5">
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div className="space-y-1">
-                    <label htmlFor="start-date-input" className="text-[10px] font-medium text-muted-foreground">
+                    <label htmlFor="start-date-input" className="text-xs font-medium text-muted-foreground">
                       {t.startDateLabel}
                     </label>
                     <input
@@ -680,11 +775,11 @@ export function PlannerView({
                       onChange={(e) => {
                         if (e.target.value) onParamsChange({ startDate: e.target.value })
                       }}
-                      className="h-8 w-full rounded-md border border-input bg-card px-2 text-[11px] font-medium tabular-nums text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                      className="h-9 w-full rounded-lg border border-input bg-card px-2.5 text-xs font-medium tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="end-date-input" className="text-[10px] font-medium text-muted-foreground">
+                    <label htmlFor="end-date-input" className="text-xs font-medium text-muted-foreground">
                       {t.endDateLabel}
                     </label>
                     <input
@@ -694,13 +789,13 @@ export function PlannerView({
                       onChange={(e) => {
                         if (e.target.value) onParamsChange({ endDate: e.target.value })
                       }}
-                      className="h-8 w-full rounded-md border border-input bg-card px-2 text-[11px] font-medium tabular-nums text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                      className="h-9 w-full rounded-lg border border-input bg-card px-2.5 text-xs font-medium tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-ring/20"
                     />
                   </div>
                 </div>
 
-                {/* Quick span buttons */}
-                <div className="grid grid-cols-5 gap-1">
+                {/* Quick duration buttons */}
+                <div className="flex flex-wrap gap-1.5">
                   {QUICK_YEAR_OFFSETS.map((offset) => (
                     <button
                       key={offset}
@@ -711,14 +806,14 @@ export function PlannerView({
                           endDate: addYearsIso(startIsoDefault, offset),
                         })
                       }
-                      className="rounded-md border border-border bg-card py-1 text-[10px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
+                      className="cursor-pointer rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                     >
-                      +{offset}Y
+                      {t.quickAddYears(offset)}
                     </button>
                   ))}
                 </div>
 
-                <div className="flex items-center justify-between text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   {!dateBounds.isValidRange ? (
                     <span className="text-loss">{t.dateRangeInvalid}</span>
                   ) : (
@@ -743,24 +838,25 @@ export function PlannerView({
         <div>
           <button
             type="button"
+            aria-expanded={advancedOpen}
             onClick={() => setAdvancedOpen((v) => !v)}
-            className="flex w-full items-center justify-between text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            className="flex w-full cursor-pointer items-center justify-between text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
-            <span className="inline-flex items-center gap-1.5">
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              {t.assumptionsTitle}
-            </span>
+            <span>{t.assumptionsTitle}</span>
             <ChevronDown
               className={cn('h-4 w-4 transition-transform duration-200', advancedOpen && 'rotate-180')}
+              aria-hidden="true"
             />
           </button>
 
           {advancedOpen && (
-            <div className="mt-4 space-y-3.5">
-              <div className="flex items-center justify-between">
+            <div className="mt-4 space-y-4">
+              <div className="flex items-start justify-between gap-3">
                 <div>
-                  <div className="text-xs font-medium text-foreground">{t.reinvestDividends}</div>
-                  <div className="text-[11px] text-muted-foreground">{t.reinvestDividendsSub}</div>
+                  <label htmlFor="drp-switch" className="text-sm font-medium text-foreground">
+                    {t.reinvestDividends}
+                  </label>
+                  <p className="text-xs text-muted-foreground">{t.reinvestDividendsSub}</p>
                 </div>
                 <Switch
                   id="drp-switch"
@@ -769,8 +865,8 @@ export function PlannerView({
                 />
               </div>
 
-              <div className="flex items-center justify-between">
-                <label htmlFor="inflation-input" className="text-xs text-muted-foreground">
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="inflation-input" className="text-xs font-medium text-muted-foreground">
                   {t.inflationRate}
                 </label>
                 <input
@@ -784,12 +880,12 @@ export function PlannerView({
                     const v = parseFloat(e.target.value)
                     if (Number.isFinite(v)) onParamsChange({ inflationPct: Math.min(10, Math.max(0, v)) })
                   }}
-                  className="h-7 w-20 rounded-md border border-input bg-card px-2 text-right text-xs tabular-nums focus:outline-none focus:ring-1 focus:ring-ring"
+                  className="h-8 w-20 rounded-lg border border-input bg-card px-2.5 text-right text-xs font-medium tabular-nums focus:outline-none focus:ring-2 focus:ring-ring/20"
                 />
               </div>
 
-              <div className="flex items-center justify-between">
-                <label htmlFor="stepup-input" className="text-xs text-muted-foreground">
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="stepup-input" className="text-xs font-medium text-muted-foreground">
                   {t.annualStepUp}
                 </label>
                 <input
@@ -803,12 +899,12 @@ export function PlannerView({
                     const v = parseFloat(e.target.value)
                     if (Number.isFinite(v)) onParamsChange({ annualStepUpPct: Math.min(15, Math.max(0, v)) })
                   }}
-                  className="h-7 w-20 rounded-md border border-input bg-card px-2 text-right text-xs tabular-nums focus:outline-none focus:ring-1 focus:ring-ring"
+                  className="h-8 w-20 rounded-lg border border-input bg-card px-2.5 text-right text-xs font-medium tabular-nums focus:outline-none focus:ring-2 focus:ring-ring/20"
                 />
               </div>
 
-              <div className="flex items-center justify-between">
-                <label htmlFor="fee-input" className="text-xs text-muted-foreground">
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="fee-input" className="text-xs font-medium text-muted-foreground">
                   {t.merFeeLabel}
                 </label>
                 <input
@@ -823,7 +919,7 @@ export function PlannerView({
                     const v = parseFloat(e.target.value)
                     if (Number.isFinite(v)) onParamsChange({ merFeePct: Math.min(3, Math.max(0, v)) })
                   }}
-                  className="h-7 w-20 rounded-md border border-input bg-card px-2 text-right text-xs tabular-nums focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-60"
+                  className="h-8 w-20 rounded-lg border border-input bg-card px-2.5 text-right text-xs font-medium tabular-nums focus:outline-none focus:ring-2 focus:ring-ring/20 disabled:opacity-60"
                 />
               </div>
             </div>
@@ -831,103 +927,125 @@ export function PlannerView({
         </div>
       </Card>
 
-      {/* Right Results Canvas */}
-      <div className="space-y-5 min-w-0">
-        {/* Hero Projection Summary — Origin Editorial Wealth Hierarchy */}
-        <Card className="p-6 sm:p-7">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[10px] font-medium uppercase tracking-[0.09em] text-muted-foreground">
-                  {t.projectedBalanceIn(
-                    horizonMode === 'dates'
-                      ? `${summary.endDateLabel}`
-                      : `${summary.rows[summary.rows.length - 1]?.calendarYear}`
-                  )}
-                </span>
-                <Badge variant="outline" className="text-[10px] font-medium">
-                  {mode === 'etf' && selectedAsset
-                    ? `${selectedAsset.ticker} · ${HORIZON_LABELS[resolved.usedHorizon]} CAGR`
-                    : t.customForecastBadge}
+      {/* Right Column — ReUI Dashboard Canvas */}
+      <div className="min-w-0 space-y-5">
+        {/* Projected Balance Hero Card */}
+        <Card className="space-y-5 p-6">
+          {/* Header Row: Title + Context Badges inline (left) and Save Plan button (right edge) */}
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold tracking-tight text-foreground">
+                {t.projectedBalanceIn(
+                  horizonMode === 'dates'
+                    ? `${summary.endDateLabel}`
+                    : `${summary.rows[summary.rows.length - 1]?.calendarYear}`
+                )}
+              </h2>
+              <Badge variant="outline" className="text-xs font-medium">
+                {mode === 'etf' && selectedAsset
+                  ? t.etfHorizonBadge(selectedAsset.ticker, t.horizonLabels[resolved.usedHorizon])
+                  : t.customForecastBadge}
+              </Badge>
+              {horizonMode === 'dates' && (
+                <Badge variant="secondary" className="text-xs font-normal tabular-nums">
+                  {summary.startDateLabel} → {summary.endDateLabel} ({t.yearsUnit(summary.exactYears)})
                 </Badge>
-                {horizonMode === 'dates' && (
-                  <Badge variant="secondary" className="text-[10px] tabular-nums">
-                    {summary.startDateLabel} → {summary.endDateLabel} ({t.yearsUnit(summary.exactYears)})
-                  </Badge>
-                )}
-                {showReal && (
-                  <Badge variant="secondary" className="text-[10px]">
-                    {t.todaysAudBadge(activeParams.inflationPct)}
-                  </Badge>
-                )}
-              </div>
-
-              <div aria-live="polite" aria-atomic="true" className="text-[40px] sm:text-5xl font-semibold leading-[1.05] tracking-tight tabular-nums text-foreground">
-                {formatAud(displayFinal)}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs pt-0.5">
-                <span className={cn('font-semibold tabular-nums', displayGrowth >= 0 ? 'text-gain' : 'text-loss')}>
-                  {t.compoundGain(`${displayGrowth >= 0 ? '+' : ''}${formatAud(displayGrowth)}`, displayGrowth >= 0)}
-                </span>
-                <span className="text-muted-foreground">·</span>
-                <span className="text-muted-foreground tabular-nums">
-                  {t.totalInvestedMult(summary.growthMultiple.toFixed(2))}
-                </span>
-                <span className="text-muted-foreground">·</span>
-                <span className="text-muted-foreground tabular-nums">
-                  {formatPct(activeParams.annualReturnPct, { decimals: 2 })} {t.grossLabel}
-                  {activeParams.merFeePct > 0 ? ` (${activeParams.merFeePct.toFixed(2)}% MER)` : ''}
-                </span>
-              </div>
+              )}
+              {showReal && (
+                <Badge variant="secondary" className="text-xs font-normal">
+                  {t.todaysValueBadge(activeParams.inflationPct)}
+                </Badge>
+              )}
             </div>
 
-            <div className="flex items-center gap-2">
-              <div role="group" aria-label={t.todaysDollars + ' / ' + t.futureDollars} className="inline-flex rounded-md bg-muted p-0.5 text-xs font-medium">
-                <button
-                  type="button"
-                  aria-pressed={!showReal}
-                  onClick={() => setShowReal(false)}
-                  className={cn(
-                    'min-h-7 rounded-[5px] px-2.5 transition-all cursor-pointer',
-                    !showReal ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
-                  )}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  id="save-plan-btn"
+                  variant={savedFlash ? 'secondary' : 'default'}
+                  size="icon-sm"
+                  onClick={handleSave}
+                  aria-label={savedFlash ? t.saved : t.savePlan}
+                  className="shrink-0"
                 >
-                  {t.futureDollars}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={showReal}
-                  onClick={() => setShowReal(true)}
-                  className={cn(
-                    'min-h-7 rounded-[5px] px-2.5 transition-all cursor-pointer',
-                    showReal ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
+                  {savedFlash ? (
+                    <BookmarkCheck aria-hidden="true" />
+                  ) : (
+                    <Bookmark aria-hidden="true" />
                   )}
-                >
-                  {t.todaysDollars}
-                </button>
-              </div>
-              <Button id="save-plan-btn" variant="default" size="sm" onClick={handleSave}>
-                {savedFlash ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-gain" />
-                    {t.saved}
-                  </>
-                ) : (
-                  <>
-                    <BookmarkPlus className="h-3.5 w-3.5" />
-                    {t.savePlan}
-                  </>
-                )}
-              </Button>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{savedFlash ? t.saved : t.savePlan}</TooltipContent>
+            </Tooltip>
+          </div>
+
+          {/* Future value / Today's value segmented tab — positioned directly below header */}
+          <div
+            role="group"
+            aria-label={t.valueDisplayModeLabel}
+            className="grid max-w-sm grid-cols-2 rounded-lg bg-muted p-1"
+          >
+            <button
+              id="value-mode-future"
+              type="button"
+              aria-pressed={!showReal}
+              onClick={() => setShowReal(false)}
+              className={cn(
+                'min-h-8 cursor-pointer rounded-md px-3 text-xs font-medium transition-colors',
+                !showReal
+                  ? 'bg-card text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {t.futureDollars}
+            </button>
+            <button
+              id="value-mode-today"
+              type="button"
+              aria-pressed={showReal}
+              onClick={() => setShowReal(true)}
+              className={cn(
+                'min-h-8 cursor-pointer rounded-md px-3 text-xs font-medium transition-colors',
+                showReal
+                  ? 'bg-card text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {t.todaysDollars}
+            </button>
+          </div>
+
+          {/* Hero Figure & Summary Metadata */}
+          <div className="space-y-2">
+            <div
+              aria-live="polite"
+              aria-atomic="true"
+              className="break-words text-3xl font-semibold leading-tight tracking-tight tabular-nums text-foreground sm:text-4xl xl:text-[44px]"
+            >
+              {fmt(displayFinal)}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm">
+              <span className={cn('font-medium tabular-nums', displayGrowth >= 0 ? 'text-gain' : 'text-loss')}>
+                {t.compoundGain(`${displayGrowth >= 0 ? '+' : ''}${fmt(displayGrowth)}`, displayGrowth >= 0)}
+              </span>
+              <span className="text-muted-foreground" aria-hidden="true">·</span>
+              <span className="text-muted-foreground tabular-nums">
+                {t.totalInvestedMult(summary.growthMultiple.toFixed(2))}
+              </span>
+              <span className="text-muted-foreground" aria-hidden="true">·</span>
+              <span className="text-muted-foreground tabular-nums">
+                {formatPct(activeParams.annualReturnPct, { decimals: 2 })} {t.grossLabel}
+                {activeParams.merFeePct > 0 ? ` (${activeParams.merFeePct.toFixed(2)}% ${t.colMer.toLowerCase()})` : ''}
+              </span>
             </div>
           </div>
 
           {/* Composition Ratio Bar */}
-          <div className="mt-6 space-y-2">
+          <div className="space-y-2 border-t border-border pt-4">
             <div className="flex h-2 w-full overflow-hidden rounded-full bg-secondary">
               <div
-                className="h-full bg-zinc-400 dark:bg-zinc-600 transition-all duration-300"
+                className="h-full bg-zinc-400 transition-all duration-300 dark:bg-zinc-600"
                 style={{ width: `${contribShare}%` }}
               />
               <div
@@ -935,78 +1053,105 @@ export function PlannerView({
                 style={{ width: `${growthShare}%` }}
               />
             </div>
-            <div className="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-zinc-400 dark:bg-zinc-600" />
+                <span className="h-2 w-2 rounded-full bg-zinc-400 dark:bg-zinc-600" aria-hidden="true" />
                 {t.contributedShare(contribShare.toFixed(0))}
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-gain" />
+                <span className="h-2 w-2 rounded-full bg-gain" aria-hidden="true" />
                 {t.growthShare(growthShare.toFixed(0))}
               </span>
             </div>
           </div>
+        </Card>
 
-          {/* Flat 4-metric hairline summary strip */}
-          <div className="mt-6 grid grid-cols-2 gap-y-4 gap-x-6 border-t border-border pt-5 sm:grid-cols-4">
-            <div>
-              <div className="text-[11px] font-medium text-muted-foreground">{t.totalContributed}</div>
-              <div className="mt-1 text-lg font-semibold tracking-tight tabular-nums text-foreground">
-                {formatAud(summary.totalContributed)}
-              </div>
-              <div className="text-[11px] text-muted-foreground tabular-nums">
-                {formatAud(params.contributionAmount)} {t.freqSuffix[params.frequency]}
-              </div>
+        {/* ReUI KPI Stat Cards Grid */}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
+          <Card className="flex flex-col justify-between gap-3 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">{t.totalContributed}</span>
+              <Wallet className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             </div>
-            <div>
-              <div className="text-[11px] font-medium text-muted-foreground">{t.totalCompoundReturn}</div>
+            <div className="space-y-1">
+              <div className="break-words text-xl font-semibold tracking-tight tabular-nums text-foreground">
+                {fmt(summary.totalContributed)}
+              </div>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                {fmt(params.contributionAmount)} {t.freqSuffix[params.frequency]}
+              </p>
+            </div>
+          </Card>
+
+          <Card className="flex flex-col justify-between gap-3 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">{t.totalCompoundReturn}</span>
+              <TrendingUp className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </div>
+            <div className="space-y-1">
               <div
                 className={cn(
-                  'mt-1 text-lg font-semibold tracking-tight tabular-nums',
+                  'break-words text-xl font-semibold tracking-tight tabular-nums',
                   displayGrowth >= 0 ? 'text-gain' : 'text-loss'
                 )}
               >
-                {formatAud(displayGrowth)}
+                {fmt(displayGrowth)}
               </div>
-              <div className="text-[11px] text-muted-foreground tabular-nums">
+              <p className="text-xs text-muted-foreground tabular-nums">
                 {t.onCapital(`${summary.gainPercentage >= 0 ? '+' : ''}${summary.gainPercentage.toFixed(0)}`)}
-              </div>
+              </p>
             </div>
-            <div>
-              <div className="text-[11px] font-medium text-muted-foreground">{t.estAnnualIncome}</div>
-              <div className="mt-1 text-lg font-semibold tracking-tight tabular-nums text-foreground">
-                {formatAud(summary.finalYearDividends)}
-              </div>
-              <div className="text-[11px] text-muted-foreground tabular-nums">
-                {t.monthlyInYr(formatAud(summary.monthlyPassiveIncome), displayExactYears)}
-              </div>
+          </Card>
+
+          <Card className="flex flex-col justify-between gap-3 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">{t.estAnnualIncome}</span>
+              <Coins className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             </div>
-            <div>
-              <div className="text-[11px] font-medium text-muted-foreground">
+            <div className="space-y-1">
+              <div className="break-words text-xl font-semibold tracking-tight tabular-nums text-foreground">
+                {fmt(summary.finalYearDividends)}
+              </div>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                {t.monthlyInYr(fmt(summary.monthlyPassiveIncome), displayExactYears)}
+              </p>
+            </div>
+          </Card>
+
+          <Card className="flex flex-col justify-between gap-3 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">
                 {activeParams.merFeePct > 0 ? t.estFeeDrag : t.inflationImpact}
-              </div>
-              <div className="mt-1 text-lg font-semibold tracking-tight tabular-nums text-foreground">
+              </span>
+              {activeParams.merFeePct > 0 ? (
+                <Percent className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              ) : (
+                <Scale className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              )}
+            </div>
+            <div className="space-y-1">
+              <div className="break-words text-xl font-semibold tracking-tight tabular-nums text-foreground">
                 {activeParams.merFeePct > 0
-                  ? formatAud(summary.totalFees)
-                  : formatAud(Math.max(0, summary.finalBalance - summary.realFinalBalance))}
+                  ? fmt(summary.totalFees)
+                  : fmt(Math.max(0, summary.finalBalance - summary.realFinalBalance))}
               </div>
-              <div className="text-[11px] text-muted-foreground tabular-nums">
+              <p className="text-xs text-muted-foreground tabular-nums">
                 {activeParams.merFeePct > 0
                   ? t.feeOverYears(activeParams.merFeePct.toFixed(2), displayExactYears)
                   : t.purchasingGap(activeParams.inflationPct.toFixed(1))}
-              </div>
+              </p>
             </div>
-          </div>
-        </Card>
+          </Card>
+        </div>
 
-        {/* Visualization, Insights & Breakdown Tabs */}
+        {/* ReUI Chart, Comparison, Insights & Yearly Breakdown Card */}
         <Card className="p-5 sm:p-6">
           <Tabs
             value={activeChartTab}
             onValueChange={(v) => setActiveChartTab(v as typeof activeChartTab)}
           >
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-              <TabsList className="flex-wrap h-auto">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <TabsList className="h-auto flex-wrap">
                 <TabsTrigger value="projection">{t.tabProjection}</TabsTrigger>
                 <TabsTrigger value="compare">{t.tabCompare}</TabsTrigger>
                 <TabsTrigger value="insights" id="tab-insights-trigger">
@@ -1016,17 +1161,17 @@ export function PlannerView({
               </TabsList>
 
               <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 onClick={() =>
                   exportProjectionCsv(
                     summary.rows,
-                    `arden-${mode === 'etf' && selectedAsset ? selectedAsset.ticker : 'custom'}-${summary.startDateIso}-to-${summary.endDateIso}.csv`
+                    `arden-${mode === 'etf' && selectedAsset ? selectedAsset.ticker : 'custom'}-${summary.startDateIso}-to-${summary.endDateIso}-${currency.toLowerCase()}.csv`,
+                    currency,
+                    fxRate
                   )
                 }
-                className="text-muted-foreground hover:text-foreground"
               >
-                <Download className="h-3.5 w-3.5" />
                 {t.exportCsv}
               </Button>
             </div>
@@ -1035,7 +1180,7 @@ export function PlannerView({
             <TabsContent value="projection" className="mt-0">
               <div className="h-[320px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={chartRows} margin={{ top: 10, right: 8, left: 0, bottom: 0 }}>
+                  <AreaChart data={chartRows} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
                     <defs>
                       <linearGradient id="balanceGrad" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="0%" stopColor="var(--gain)" stopOpacity={0.22} />
@@ -1047,53 +1192,53 @@ export function PlannerView({
                       dataKey={horizonMode === 'dates' ? 'dateLabel' : 'calendarYear'}
                       tickLine={false}
                       axisLine={false}
-                      tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+                      tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }}
                       minTickGap={28}
                     />
                     <YAxis
                       tickLine={false}
                       axisLine={false}
-                      width={62}
-                      tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
-                      tickFormatter={(v) => formatAud(Number(v), { compact: true })}
+                      width={yAxisWidth}
+                      tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }}
+                      tickFormatter={(v) => fmt(Number(v), { compact: true })}
                     />
                     <RechartsTooltip
                       content={({ active, payload }) => {
                         if (!active || !payload?.length) return null
                         const d = payload[0].payload as (typeof chartRows)[number]
                         return (
-                          <div className="rounded-lg border border-border bg-popover px-3.5 py-2.5 text-xs shadow-lg min-w-[210px]">
-                            <div className="flex items-center justify-between border-b border-border pb-1.5 mb-2">
+                          <div className="min-w-[230px] rounded-xl border border-border bg-popover px-3.5 py-2.5 text-xs shadow-lg">
+                            <div className="mb-2 flex items-center justify-between border-b border-border pb-1.5">
                               <span className="font-semibold text-foreground">{d.dateLabel}</span>
-                              <span className="text-[11px] text-muted-foreground">
+                              <span className="text-xs text-muted-foreground">
                                 {t.yearWord} {d.year}
                               </span>
                             </div>
                             <div className="space-y-1.5 tabular-nums">
                               <div className="flex items-center justify-between gap-4">
                                 <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                                  <span className="h-2 w-2 rounded-full bg-gain" />
+                                  <span className="h-2 w-2 rounded-full bg-gain" aria-hidden="true" />
                                   {showReal ? t.tooltipTodaysValue : t.tooltipProjectedBalance}
                                 </span>
-                                <span className="font-semibold text-foreground">{formatAud(d.balance)}</span>
+                                <span className="font-semibold text-foreground">{fmt(d.balance)}</span>
                               </div>
                               <div className="flex items-center justify-between gap-4">
                                 <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                                  <span className="h-2 w-2 rounded-full bg-zinc-400" />
+                                  <span className="h-2 w-2 rounded-full bg-zinc-400" aria-hidden="true" />
                                   {t.colContributed}
                                 </span>
-                                <span className="font-medium text-foreground">{formatAud(d.contributed)}</span>
+                                <span className="font-medium text-foreground">{fmt(d.contributed)}</span>
                               </div>
                               <div className="flex items-center justify-between gap-4">
                                 <span className="text-muted-foreground">{t.tooltipCompoundGain}</span>
                                 <span className="font-medium text-gain">
-                                  +{formatAud(d.balance - d.contributed)}
+                                  +{fmt(d.balance - d.contributed)}
                                 </span>
                               </div>
                               {!showReal && activeParams.inflationPct > 0 && (
-                                <div className="flex items-center justify-between gap-4 pt-1 border-t border-border/60">
+                                <div className="flex items-center justify-between gap-4 border-t border-border/60 pt-1.5">
                                   <span className="text-muted-foreground">{t.tooltipInTodaysAud}</span>
-                                  <span className="text-muted-foreground">{formatAud(d.realBalance)}</span>
+                                  <span className="text-muted-foreground">{fmt(d.realBalance)}</span>
                                 </div>
                               )}
                             </div>
@@ -1121,14 +1266,14 @@ export function PlannerView({
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                <div className="flex items-center gap-4">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-4">
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-0.5 w-3.5 bg-gain rounded-full" />
+                    <span className="h-0.5 w-4 rounded-full bg-gain" aria-hidden="true" />
                     {showReal ? t.legendProjectedReal : t.legendProjectedNominal}
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-0.5 w-3.5 border-t border-dashed border-muted-foreground" />
+                    <span className="h-0.5 w-4 border-t border-dashed border-muted-foreground" aria-hidden="true" />
                     {t.legendContributed}
                   </span>
                 </div>
@@ -1136,11 +1281,11 @@ export function PlannerView({
               </div>
             </TabsContent>
 
-            {/* Compare Benchmarks Tab */}
+            {/* Compare Funds Tab */}
             <TabsContent value="compare" className="mt-0 space-y-4">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-medium text-muted-foreground mr-1">{t.overlayLabel}</span>
-                {['VAS', 'VGS', 'IVV', 'NDQ', 'DHHF', 'VDHG', 'A200']
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="mr-1 text-xs font-medium text-muted-foreground">{t.overlayLabel}</span>
+                {['VAS', 'VGS', 'VOO', 'QQQ', 'SCHD', 'E1VFVN30', 'DHHF']
                   .filter((tk) => mode !== 'etf' || tk !== selectedAsset?.ticker)
                   .map((ticker) => {
                     const active = compareTickers.includes(ticker)
@@ -1148,24 +1293,25 @@ export function PlannerView({
                       <button
                         key={ticker}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => toggleCompareTicker(ticker)}
                         className={cn(
-                          'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer',
+                          'cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors',
                           active
                             ? 'border-primary bg-primary text-primary-foreground'
-                            : 'border-border bg-card text-muted-foreground hover:text-foreground hover:bg-accent'
+                            : 'border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground'
                         )}
                       >
-                        {active ? <X className="h-2.5 w-2.5" /> : <Plus className="h-2.5 w-2.5" />}
                         {ticker}
                       </button>
                     )
                   })}
                 <button
                   type="button"
+                  aria-pressed={includeCashBench}
                   onClick={() => setIncludeCashBench((v) => !v)}
                   className={cn(
-                    'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer',
+                    'inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors',
                     includeCashBench
                       ? 'border-border bg-secondary text-foreground'
                       : 'border-border bg-card text-muted-foreground hover:text-foreground'
@@ -1175,30 +1321,30 @@ export function PlannerView({
                 </button>
               </div>
 
-              <div className="h-[290px] w-full">
+              <div className="h-[300px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={compareData.rows} margin={{ top: 10, right: 8, left: 0, bottom: 0 }}>
+                  <LineChart data={compareData.rows} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
                     <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
                     <XAxis
                       dataKey={horizonMode === 'dates' ? 'dateLabel' : 'calendarYear'}
                       tickLine={false}
                       axisLine={false}
-                      tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+                      tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }}
                       minTickGap={28}
                     />
                     <YAxis
                       tickLine={false}
                       axisLine={false}
-                      width={62}
-                      tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
-                      tickFormatter={(v) => formatAud(Number(v), { compact: true })}
+                      width={yAxisWidth}
+                      tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }}
+                      tickFormatter={(v) => fmt(Number(v), { compact: true })}
                     />
                     <RechartsTooltip
                       content={({ active, payload, label }) => {
                         if (!active || !payload?.length) return null
                         return (
-                          <div className="rounded-lg border border-border bg-popover px-3.5 py-2.5 text-xs shadow-lg min-w-[200px]">
-                            <div className="font-semibold text-foreground border-b border-border pb-1.5 mb-2">
+                          <div className="min-w-[220px] rounded-xl border border-border bg-popover px-3.5 py-2.5 text-xs shadow-lg">
+                            <div className="mb-2 border-b border-border pb-1.5 font-semibold text-foreground">
                               {label}
                             </div>
                             <div className="space-y-1.5 tabular-nums">
@@ -1208,11 +1354,12 @@ export function PlannerView({
                                     <span
                                       className="h-2 w-2 rounded-full"
                                       style={{ backgroundColor: entry.color }}
+                                      aria-hidden="true"
                                     />
                                     {entry.name}
                                   </span>
                                   <span className="font-semibold text-foreground">
-                                    {formatAud(Number(entry.value))}
+                                    {fmt(Number(entry.value))}
                                   </span>
                                 </div>
                               ))}
@@ -1238,24 +1385,24 @@ export function PlannerView({
                 </ResponsiveContainer>
               </div>
 
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4 border-t border-border pt-4">
+              <div className="grid grid-cols-1 gap-3 border-t border-border pt-4 sm:grid-cols-2 lg:grid-cols-4">
                 {compareData.projections.map(({ meta, summary: s }) => {
                   const endVal = showReal ? s.realFinalBalance : s.finalBalance
                   const diff = endVal - displayFinal
                   return (
-                    <div key={meta.key} className="space-y-0.5">
-                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-                        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: meta.color }} />
-                        <span>{meta.label}</span>
+                    <div key={meta.key} className="space-y-1 rounded-lg bg-muted/40 p-3">
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: meta.color }} aria-hidden="true" />
+                        <span className="truncate">{meta.label}</span>
                         <span className="ml-auto tabular-nums">{meta.rate.toFixed(1)}%</span>
                       </div>
-                      <div className="text-sm font-semibold tabular-nums text-foreground">
-                        {formatAud(endVal)}
+                      <div className="break-words text-sm font-semibold tabular-nums text-foreground">
+                        {fmt(endVal)}
                       </div>
-                      <div className="text-[11px] text-muted-foreground tabular-nums">
+                      <div className="text-xs text-muted-foreground tabular-nums">
                         {meta.key === 'active'
                           ? t.activeScenario
-                          : `${diff >= 0 ? '+' : ''}${formatAud(diff, { compact: true })} ${t.vsActive}`}
+                          : `${diff >= 0 ? '+' : ''}${fmt(diff, { compact: true })} ${t.vsActive}`}
                       </div>
                     </div>
                   )
@@ -1263,13 +1410,13 @@ export function PlannerView({
               </div>
             </TabsContent>
 
-            {/* Fund Insights Tab */}
+            {/* Fund Overview Tab */}
             <TabsContent value="insights" className="mt-0">
               {mode === 'etf' && selectedAsset ? (
                 <AssetInsightsPanel asset={selectedAsset} lang={lang} t={t} />
               ) : (
-                <div className="rounded-lg border border-border bg-muted/30 px-5 py-10 text-center space-y-3">
-                  <p className="text-xs text-muted-foreground max-w-md mx-auto">
+                <div className="space-y-3 rounded-xl border border-border bg-muted/30 px-5 py-10 text-center">
+                  <p className="mx-auto max-w-md text-sm text-muted-foreground">
                     {t.insightsCustomFallback}
                   </p>
                   <Button variant="outline" size="sm" onClick={() => onModeChange('etf')}>
@@ -1281,48 +1428,48 @@ export function PlannerView({
 
             {/* Yearly Breakdown Table */}
             <TabsContent value="schedule" className="mt-0">
-              <div className="max-h-[380px] overflow-auto rounded-md border border-border">
-                <table className="w-full text-xs">
+              <div className="max-h-[400px] overflow-auto rounded-lg border border-border">
+                <table className="w-full text-sm">
                   <caption className="sr-only">{t.tabSchedule}</caption>
-                  <thead className="sticky top-0 bg-muted/95 backdrop-blur border-b border-border text-[11px] font-medium text-muted-foreground">
+                  <thead className="sticky top-0 z-10 border-b border-border bg-muted/95 backdrop-blur">
                     <tr>
-                      <th className="py-2.5 px-3 text-left">{t.colDate}</th>
-                      <th className="py-2.5 px-3 text-right">{t.colContributed}</th>
-                      <th className="py-2.5 px-3 text-right">{t.colAnnualGain}</th>
-                      <th className="py-2.5 px-3 text-right">{t.colEstDividends}</th>
-                      <th className="py-2.5 px-3 text-right">{t.colTodaysAud}</th>
-                      <th className="py-2.5 px-3 text-right">{t.colEndingBalance}</th>
+                      <TableHeaderCell label={t.colDate} align="left" maxWidthClass="max-w-[120px]" />
+                      <TableHeaderCell label={t.colContributed} align="right" maxWidthClass="max-w-[120px]" />
+                      <TableHeaderCell label={t.colAnnualGain} align="right" maxWidthClass="max-w-[110px]" />
+                      <TableHeaderCell label={t.colEstDividends} align="right" maxWidthClass="max-w-[120px]" />
+                      <TableHeaderCell label={t.colTodaysAud} align="right" maxWidthClass="max-w-[110px]" />
+                      <TableHeaderCell label={t.colEndingBalance} align="right" maxWidthClass="max-w-[120px]" />
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border tabular-nums">
+                  <tbody className="divide-y divide-border text-xs tabular-nums">
                     {summary.rows.slice(1).map((row) => (
-                      <tr key={row.isoDate} className="hover:bg-accent/50 transition-colors">
-                        <td className="py-2 px-3 font-medium text-foreground">
+                      <tr key={row.isoDate} className="transition-colors hover:bg-accent/50">
+                        <td className="px-3 py-2.5 font-medium text-foreground">
                           {row.dateLabel}{' '}
-                          <span className="text-[10px] font-normal text-muted-foreground">
-                            {t.yearWord} {row.year}
+                          <span className="font-normal text-muted-foreground">
+                            ({t.yearWord} {row.year})
                           </span>
                         </td>
-                        <td className="py-2 px-3 text-right text-muted-foreground">
-                          {formatAud(row.totalContributed)}
+                        <td className="px-3 py-2.5 text-right text-muted-foreground">
+                          {fmt(row.totalContributed)}
                         </td>
                         <td
                           className={cn(
-                            'py-2 px-3 text-right font-medium',
+                            'px-3 py-2.5 text-right font-medium',
                             row.yearGrowth >= 0 ? 'text-gain' : 'text-loss'
                           )}
                         >
                           {row.yearGrowth >= 0 ? '+' : ''}
-                          {formatAud(row.yearGrowth)}
+                          {fmt(row.yearGrowth)}
                         </td>
-                        <td className="py-2 px-3 text-right text-muted-foreground">
-                          {formatAud(row.yearDividends)}
+                        <td className="px-3 py-2.5 text-right text-muted-foreground">
+                          {fmt(row.yearDividends)}
                         </td>
-                        <td className="py-2 px-3 text-right text-muted-foreground">
-                          {formatAud(row.realBalance)}
+                        <td className="px-3 py-2.5 text-right text-muted-foreground">
+                          {fmt(row.realBalance)}
                         </td>
-                        <td className="py-2 px-3 text-right font-semibold text-foreground">
-                          {formatAud(row.endingBalance)}
+                        <td className="px-3 py-2.5 text-right font-semibold text-foreground">
+                          {fmt(row.endingBalance)}
                         </td>
                       </tr>
                     ))}

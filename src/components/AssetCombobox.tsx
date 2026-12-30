@@ -1,9 +1,9 @@
 import { useState, useEffect, useMemo } from 'react'
 import * as Popover from '@radix-ui/react-popover'
 import { Check, ChevronsUpDown, Loader2, Search, Globe } from 'lucide-react'
-import { cn, formatAud, formatPct } from '@/lib/utils'
+import { cn, formatAssetPrice, formatPct } from '@/lib/utils'
 import { searchAsxAssets } from '@/lib/asxApi'
-import type { AsxAsset, AsxSearchResult } from '@/types/finance'
+import type { AsxAsset, AsxSearchResult, DisplayCurrency } from '@/types/finance'
 import type { Language, Translations } from '@/lib/i18n'
 import { Badge } from '@/components/ui/badge'
 
@@ -12,6 +12,9 @@ interface AssetComboboxProps {
   selectedTicker: string
   onSelect: (asset: AsxAsset) => void
   onLoadRemoteTicker: (ticker: string) => Promise<AsxAsset | null>
+  currency: DisplayCurrency
+  fxRate: number
+  audToUsd: number
   lang: Language
   t: Translations
 }
@@ -21,6 +24,9 @@ export function AssetCombobox({
   selectedTicker,
   onSelect,
   onLoadRemoteTicker,
+  currency,
+  fxRate,
+  audToUsd,
   lang,
   t,
 }: AssetComboboxProps) {
@@ -110,14 +116,16 @@ export function AssetCombobox({
               <span className="text-sm font-semibold tracking-tight text-foreground">
                 {selected?.ticker}
               </span>
-              <Badge variant="secondary" className="px-1.5 py-0 text-[10px] font-medium">
-                {selected?.assetType}
+              <Badge variant="secondary" className="px-1.5 py-0 text-xs font-medium">
+                {selected?.market || 'ASX'}
               </Badge>
               <span className="ml-auto text-xs font-medium tabular-nums text-foreground">
-                {selected ? formatAud(selected.price, { decimals: 2 }) : '—'}
+                {selected
+                  ? formatAssetPrice(selected.price, selected.currency, currency, fxRate, audToUsd, { decimals: 2, lang })
+                  : '—'}
               </span>
             </div>
-            <p className="truncate text-[11px] text-muted-foreground mt-0.5">{selected?.name}</p>
+            <p className="mt-0.5 truncate text-xs text-muted-foreground">{selected?.name}</p>
           </div>
           <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground" />
         </button>
@@ -127,7 +135,7 @@ export function AssetCombobox({
         <Popover.Content
           align="start"
           sideOffset={6}
-          className="z-50 w-[var(--radix-popover-trigger-width)] min-w-[300px] overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
+          className="z-50 w-[var(--radix-popover-trigger-width)] min-w-[300px] overflow-hidden rounded-xl border border-border bg-popover shadow-lg"
         >
           <div className="flex items-center border-b border-border px-3 py-2">
             <Search className="mr-2 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -151,7 +159,7 @@ export function AssetCombobox({
           </div>
 
           {errorMsg && (
-            <div className="border-b border-border bg-loss-soft px-3 py-1.5 text-[11px] text-loss">
+            <div className="border-b border-border bg-loss-soft px-3 py-1.5 text-xs text-loss">
               {errorMsg}
             </div>
           )}
@@ -159,8 +167,8 @@ export function AssetCombobox({
           <div className="max-h-72 overflow-y-auto p-1">
             {localMatches.length > 0 && (
               <div className="space-y-0.5">
-                <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-                  {lang === 'vi' ? 'Mã ASX đang theo dõi' : 'Tracked ASX Assets'}
+                <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
+                  {lang === 'vi' ? 'Tài sản ASX, Mỹ và HOSE' : 'Tracked ASX, US, and HOSE assets'}
                 </div>
                 {localMatches.map((asset) => {
                   const isSel = asset.ticker === selectedTicker
@@ -175,25 +183,27 @@ export function AssetCombobox({
                         setQuery('')
                       }}
                       className={cn(
-                        'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent cursor-pointer',
+                        'flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent',
                         isSel && 'bg-accent/70'
                       )}
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
                           <span className="text-xs font-semibold text-foreground">{asset.ticker}</span>
-                          <span className="text-[10px] text-muted-foreground">{asset.provider}</span>
+                          <Badge variant="outline" className="px-1 py-0 text-xs font-normal">
+                            {asset.market || 'ASX'}
+                          </Badge>
                           {isSel && <Check className="h-3 w-3 text-foreground" />}
                         </div>
-                        <p className="truncate text-[11px] text-muted-foreground">{asset.name}</p>
+                        <p className="truncate text-xs text-muted-foreground">{asset.name}</p>
                       </div>
-                      <div className="text-right shrink-0 tabular-nums">
+                      <div className="shrink-0 text-right tabular-nums">
                         <div className="text-xs font-medium text-foreground">
-                          {formatAud(asset.price, { decimals: 2 })}
+                          {formatAssetPrice(asset.price, asset.currency, currency, fxRate, audToUsd, { decimals: 2, lang })}
                         </div>
                         <div
                           className={cn(
-                            'text-[10px] font-medium',
+                            'text-xs font-medium',
                             (headlineCagr ?? 0) >= 0 ? 'text-gain' : 'text-loss'
                           )}
                         >
@@ -210,7 +220,7 @@ export function AssetCombobox({
 
             {remoteResults.length > 0 && (
               <div className="mt-1 space-y-0.5 border-t border-border pt-1">
-                <div className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                <div className="flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-muted-foreground">
                   <Globe className="h-3 w-3" />
                   {t.availableLive}
                 </div>
@@ -220,13 +230,13 @@ export function AssetCombobox({
                     type="button"
                     disabled={loadingTicker === res.ticker}
                     onClick={() => handleRemoteSelect(res.ticker)}
-                    className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent cursor-pointer disabled:opacity-60"
+                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent disabled:opacity-60"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <span className="text-xs font-semibold text-foreground">{res.ticker}</span>
-                        <Badge variant="outline" className="px-1 py-0 text-[9px]">
-                          {res.assetType}
+                        <Badge variant="outline" className="px-1.5 py-0 text-xs">
+                          {res.assetType === 'ETF' ? 'ETF' : t.categories['ASX Stocks']}
                         </Badge>
                       </div>
                       <p className="truncate text-[11px] text-muted-foreground">{res.name}</p>

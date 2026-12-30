@@ -61,9 +61,30 @@ function calcCagr(series: Array<{ ts: number; val: number }>, yearsBack: number)
 }
 
 async function fetchYahooAsset(rawTicker: string) {
-  const ticker = rawTicker.toUpperCase().replace(/\.AX$/i, '').replace(/[^A-Z0-9]/g, '')
+  const cleaned = rawTicker.toUpperCase().trim()
+  if (!cleaned) throw new Error('Invalid ticker symbol')
+
+  let market: 'ASX' | 'US' | 'HOSE' = 'ASX'
+  let symbol = ''
+  let ticker = ''
+  if (cleaned.endsWith('.VN')) {
+    market = 'HOSE'
+    ticker = cleaned.replace(/\.VN$/, '').replace(/[^A-Z0-9]/g, '')
+    symbol = `${ticker}.VN`
+  } else if (cleaned.startsWith('HOSE:')) {
+    market = 'HOSE'
+    ticker = cleaned.replace(/^HOSE:/, '').replace(/[^A-Z0-9]/g, '')
+    symbol = `${ticker}.VN`
+  } else if (cleaned.startsWith('US:') || cleaned.endsWith('.US')) {
+    market = 'US'
+    ticker = cleaned.replace(/^US:/, '').replace(/\.US$/, '').replace(/[^A-Z0-9.]/g, '')
+    symbol = ticker
+  } else {
+    market = 'ASX'
+    ticker = cleaned.replace(/\.AX$/, '').replace(/[^A-Z0-9]/g, '')
+    symbol = `${ticker}.AX`
+  }
   if (!ticker) throw new Error('Invalid ticker symbol')
-  const symbol = `${ticker}.AX`
   const cacheKey = `quote:${symbol}`
   const hit = cache.get(cacheKey)
   if (hit && hit.expiresAt > Date.now()) return hit.data
@@ -190,13 +211,14 @@ async function fetchYahooAsset(rawTicker: string) {
   const payload = {
     ticker,
     symbol,
+    market,
     name: String(meta.longName || meta.shortName || ticker),
     shortName: String(meta.shortName || ticker),
     assetType: isEtf ? 'ETF' : 'STOCK',
-    category: known?.category || (isEtf ? 'ASX ETF' : 'ASX Stocks'),
-    provider: known?.provider || (isEtf ? 'ASX Issuer' : 'ASX Listed'),
-    description: `${isEtf ? 'ASX-listed exchange traded fund' : 'ASX-listed equity'} fetched live from market data (${symbol}).`,
-    currency: String(meta.currency || 'AUD'),
+    category: known?.category || (market === 'HOSE' ? (isEtf ? 'Vietnam ETFs' : 'Vietnam Stocks') : market === 'US' ? (isEtf ? 'US Shares' : 'US Shares') : (isEtf ? 'ASX ETF' : 'ASX Stocks')),
+    provider: known?.provider || `${market} Listed`,
+    description: `${market}-listed ${isEtf ? 'exchange traded fund' : 'equity'} fetched live from market data (${symbol}).`,
+    currency: String(meta.currency || (market === 'HOSE' ? 'VND' : market === 'US' ? 'USD' : 'AUD')),
     price: Number(price.toFixed(2)),
     changePercent,
     mer: known?.mer ?? 0,
@@ -250,17 +272,34 @@ async function searchYahooAsx(query: string) {
   }
 
   const seen = new Set<string>()
-  const asxQuotes = (json.quotes || [])
-    .filter((item) => item.symbol && (item.symbol.endsWith('.AX') || item.exchange === 'ASX'))
+  const quotes = (json.quotes || [])
+    .filter((item) => {
+      if (!item.symbol) return false
+      const sym = item.symbol.toUpperCase()
+      const ex = String(item.exchange || '').toUpperCase()
+      return (
+        sym.endsWith('.AX') ||
+        ex === 'ASX' ||
+        sym.endsWith('.VN') ||
+        ex === 'HOSE' ||
+        ex === 'VSE' ||
+        ['NMS', 'NYQ', 'PCX', 'ASE', 'NGM', 'ARCX'].includes(ex)
+      )
+    })
     .map((item) => {
       const symbol = item.symbol!.toUpperCase()
-      const ticker = symbol.replace(/\.AX$/, '')
+      const ex = String(item.exchange || '').toUpperCase()
+      const isAx = symbol.endsWith('.AX') || ex === 'ASX'
+      const isVn = symbol.endsWith('.VN') || ex === 'HOSE' || ex === 'VSE'
+      const market: 'ASX' | 'US' | 'HOSE' = isAx ? 'ASX' : isVn ? 'HOSE' : 'US'
+      const ticker = symbol.replace(/\.AX$|\.VN$/, '')
       return {
         ticker,
         symbol,
+        market,
         name: item.longname || item.shortname || ticker,
         assetType: item.quoteType === 'ETF' || ticker in KNOWN_MER ? 'ETF' : 'STOCK',
-        exchange: 'ASX',
+        exchange: market,
       }
     })
     .filter((item) => {
@@ -270,18 +309,20 @@ async function searchYahooAsx(query: string) {
     })
 
   // Fallback: if query looks like a short ASX ticker and wasn't returned, allow direct lookup
-  const cleanTicker = q.toUpperCase().replace(/\.AX$/, '').replace(/[^A-Z0-9]/g, '')
-  if (asxQuotes.length === 0 && cleanTicker.length >= 2 && cleanTicker.length <= 5) {
-    asxQuotes.push({
+  const cleanTicker = q.toUpperCase().replace(/\.AX$|\.VN$/, '').replace(/[^A-Z0-9]/g, '')
+  if (quotes.length === 0 && cleanTicker.length >= 2 && cleanTicker.length <= 8) {
+    const isVn = q.toUpperCase().endsWith('.VN')
+    quotes.push({
       ticker: cleanTicker,
-      symbol: `${cleanTicker}.AX`,
-      name: `Look up ${cleanTicker}.AX on ASX`,
+      symbol: isVn ? `${cleanTicker}.VN` : `${cleanTicker}.AX`,
+      market: isVn ? 'HOSE' : 'ASX',
+      name: `Look up ${isVn ? `${cleanTicker}.VN on HOSE` : `${cleanTicker}.AX on ASX`}`,
       assetType: cleanTicker in KNOWN_MER ? 'ETF' : 'STOCK',
-      exchange: 'ASX',
+      exchange: isVn ? 'HOSE' : 'ASX',
     })
   }
 
-  const payload = { quotes: asxQuotes.slice(0, 8) }
+  const payload = { quotes: quotes.slice(0, 8) }
   cache.set(cacheKey, { expiresAt: Date.now() + 5 * 60 * 1000, data: payload })
   return payload
 }
