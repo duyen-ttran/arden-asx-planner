@@ -1,0 +1,171 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-gain: var(--gain);
+  --color-gain-soft: var(--gain-soft);
+  --color-loss: var(--loss);
+  --color-loss-soft: var(--loss-soft);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/* Notion-inspired neutral palette: white paper, warm-grey ink, hairline borders, muted semantic colours (AA contrast) */
+:root {
+  --radius: 0.5rem;
+  --background: #ffffff;
+  --foreground: #37352f;
+  --card: #ffffff;
+  --card-foreground: #37352f;
+  --popover: #ffffff;
+  --popover-foreground: #37352f;
+  --primary: #37352f;
+  --primary-foreground: #ffffff;
+  --secondary: #f7f7f5;
+  --secondary-foreground: #37352f;
+  --muted: #f7f7f5;
+  --muted-foreground: #6b6963;
+  --accent: #efefed;
+  --accent-foreground: #37352f;
+  --destructive: #b42318;
+  --destructive-foreground: #ffffff;
+  --border: #e9e9e7;
+  --input: #d3d2ce;
+  --ring: #2383e2;
+  --gain: #2b6b4a;
+  --gain-soft: #edf3ef;
+  --loss: #b42318;
+  --loss-soft: #fbeeec;
+  --chart-1: #37352f;
+  --chart-2: #9b9a97;
+  --chart-3: #2383e2;
+  --chart-4: #cb912f;
+}
+
+.dark {
+  --background: #191919;
+  --foreground: #ebebea;
+  --card: #202020;
+  --card-foreground: #ebebea;
+  --popover: #252525;
+  --popover-foreground: #ebebea;
+  --primary: #ebebea;
+  --primary-foreground: #191919;
+  --secondary: #252525;
+  --secondary-foreground: #ebebea;
+  --muted: #252525;
+  --muted-foreground: #9b9a97;
+  --accent: #2f2f2f;
+  --accent-foreground: #ebebea;
+  --destructive: #f0857d;
+  --destructive-foreground: #191919;
+  --border: #2f2f2f;
+  --input: #3f3f3f;
+  --ring: #529cca;
+  --gain: #6fbf94;
+  --gain-soft: rgba(111, 191, 148, 0.12);
+  --loss: #f0857d;
+  --loss-soft: rgba(240, 133, 125, 0.12);
+  --chart-1: #ebebea;
+  --chart-2: #787774;
+  --chart-3: #529cca;
+  --chart-4: #d9a441;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+}
+
+.font-display {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Remove number input spinners for clean fintech inputs */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}
+
+/* Subtle custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted-foreground);
+}
